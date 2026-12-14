@@ -64,12 +64,13 @@ REQUIRED_PACKAGES = {
     "requests":   ("requests>=2.31",   "HTTP 客户端（调用大模型 API）"),
     "jwt":        ("PyJWT>=2.8",       "JWT 登录鉴权"),
     "pypdf":      ("pypdf>=4.0",       "PDF 知识库解析"),
-}
-
-OPTIONAL_PACKAGES = {
-    "pytesseract": ("pytesseract>=0.3.10", "本地 OCR（需额外安装 Tesseract 引擎 + 中文语言包 chi_sim）"),
+    "pytesseract": ("pytesseract>=0.3.10", "本地 OCR 封装（引擎与中文语言包已随项目内置在 tesseract/ 与 tessdata/）"),
     "PIL":         ("Pillow>=10.0",        "本地 OCR 图片读取"),
 }
+
+# OCR 引擎（tesseract.exe + DLL）与语言包（chi_sim/eng）已内置在项目 tesseract/ 与 tessdata/，
+# 无需额外安装系统级软件，故不再设可选依赖。
+OPTIONAL_PACKAGES = {}
 
 
 # ===================== 检查函数 =====================
@@ -215,6 +216,29 @@ def init_database():
         return False
 
 
+def auto_scan_knowledge():
+    """首次启动若知识库索引为空，自动扫描 data/knowledge 建索引（分发包开箱即用）。"""
+    title("⑦ 自动构建知识库索引（首次启动）")
+    try:
+        sys.path.insert(0, str(BASE_DIR))
+        from rag_engine import rag_engine
+        status = rag_engine.index_status.get("status")
+        if status == "ok" and rag_engine.docs:
+            ok(f"知识库索引已就绪（{len(rag_engine.docs)} 份资料），跳过自动扫描")
+            return True
+        report = rag_engine.scan_folder()
+        added = len(report.get("added", []))
+        failed = report.get("failed", [])
+        if failed:
+            warn(f"扫描完成：新增 {added} 份，失败 {len(failed)} 份")
+        else:
+            ok(f"自动扫描完成：新增 {added} 份资料入知识库（开箱即用）")
+        return True
+    except Exception as e:
+        warn(f"知识库自动扫描失败（不影响启动，可登录后在「知识库管理」手动扫描）：{e}")
+        return False
+
+
 def print_summary(py_ok, dep_ok, dir_ok, key_ok, port_ok, db_ok):
     def s(ok, yes="✅ OK", no="❌ FAIL"):
         return yes if ok else no
@@ -284,6 +308,8 @@ def main():
     db_ok = init_database()
     if not db_ok:
         sys.exit(1)
+
+    auto_scan_knowledge()
 
     print_summary(py_ok, dep_ok, dir_ok, key_ok, port_ok, db_ok)
 

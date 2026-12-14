@@ -111,6 +111,8 @@ cd ai-homework-check
 python run.py
 ```
 
+> Windows 用户也可以双击项目根目录的 `启动.bat`。它使用 PATH 中的 `python`；本机仍推荐使用上面的 Python 3.13 命令。
+
 > 💡 **脚本会自动帮你做 6 件事**：检查 Python 版本 → 安装缺失依赖（Flask / requests / PyJWT / pypdf 等）→ 创建 data/uploads 等目录 → 检查 DeepSeek API Key（没配也能启动，后续在后台补）→ 检查 5000 端口占用 → 初始化数据库 + 默认账号。
 >
 > 想换端口？`set AI_HOMEWORK_PORT=5001 && python run.py`（Windows）
@@ -127,7 +129,7 @@ python run.py
 
 ### Step 4（推荐）：给管理员账号先入库示例资料
 
-仓库自带 5 份小学数学示例资料（4 份 txt + 1 份含公式表格的 docx）：
+仓库自带 5 份小学数学示例资料（4 份 txt + 1 份含公式表格的 docx）。首次启动 `run.py` 时如果知识库索引为空，会自动扫描 `data/knowledge` 建立索引；如果索引已经存在，也可以在管理页手动扫描：
 
 1. admin 登录 → 右上角【知识库管理】Tab
 2. 点【📂 扫描 data/knowledge 文件夹并入库】

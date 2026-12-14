@@ -50,6 +50,9 @@ DEFAULT_SETTINGS = {
     "chunk_overlap": 100,
     "top_k": 6,
     "min_score": 0.05,
+    # OCR：留空则自动探测 tesseract.exe / 项目根 tessdata 文件夹
+    "tesseract_cmd": "",
+    "tessdata_prefix": "",
 }
 
 
@@ -77,6 +80,10 @@ def load_settings() -> dict:
         settings["deepseek_base_url"] = os.getenv("DEEPSEEK_BASE_URL")
     if os.getenv("DEEPSEEK_MODEL"):
         settings["deepseek_model"] = os.getenv("DEEPSEEK_MODEL")
+    if os.getenv("TESSERACT_CMD"):
+        settings["tesseract_cmd"] = os.getenv("TESSERACT_CMD")
+    if os.getenv("TESSDATA_PREFIX"):
+        settings["tessdata_prefix"] = os.getenv("TESSDATA_PREFIX")
     return settings
 
 
