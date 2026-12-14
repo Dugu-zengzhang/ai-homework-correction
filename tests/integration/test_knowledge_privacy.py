@@ -63,6 +63,11 @@ class TestKnowledgePrivacy:
         assert docs[0]["path"].endswith("private_path.txt")
 
     @pytest.mark.integration
-    def test_knowledge_requires_login(self, client):
+    def test_knowledge_requires_login(self, client, rag_engine_sandbox, tmp_path):
+        import app as app_module
+
+        # 测试客户端必须使用沙箱 RAG 实例，禁止写入生产 data/rag_index.json。
+        assert app_module.rag_engine is rag_engine_sandbox
+        assert str(tmp_path) in str(app_module.rag_engine.index_path)
         assert client.get("/api/knowledge/stats").status_code == 401
         assert client.get("/api/knowledge/docs").status_code == 401

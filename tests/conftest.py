@@ -146,7 +146,7 @@ def rag_engine_sandbox(sandbox_config, tmp_path):
 # 4. Flask 测试客户端 —— 使用 sandbox_config，数据完全隔离
 # ======================================================================
 @pytest.fixture()
-def client(sandbox_config):
+def client(sandbox_config, rag_engine_sandbox):
     """
     返回 Flask test_client，使用沙箱数据库/配置；
     每次用例都新启动，互不污染。
@@ -157,6 +157,10 @@ def client(sandbox_config):
             del sys.modules[m]
 
     import app as app_module
+
+    # app.py 在导入时拿到的是 rag_engine 的模块级单例（默认指向生产索引）；
+    # 这里必须替换成沙箱实例，否则知识库接口会把测试资料写入生产 data/rag_index.json。
+    app_module.rag_engine = rag_engine_sandbox
 
     # 重新初始化 DB（会用已经被 monkeypatch 的 config.DB_PATH → 指向临时库）
     app_module.init_db()

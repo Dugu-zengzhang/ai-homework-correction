@@ -16,6 +16,39 @@ import pytest
 ROOT = Path(__file__).resolve().parent.parent.parent
 sys.path.insert(0, str(ROOT))
 
+# 在 sandbox_config 清理环境变量之前先记住真实的 Key；require_llm 用例是显式选择的。
+_ENV_DEEPSEEK_API_KEY = os.getenv("DEEPSEEK_API_KEY")
+
+
+def _read_real_deepseek_key():
+    """从仓库根 api_key.txt 或生产 settings.json 中读取真实 Key。"""
+    if _ENV_DEEPSEEK_API_KEY:
+        return _ENV_DEEPSEEK_API_KEY
+    key_file = ROOT / "api_key.txt"
+    if key_file.exists():
+        for line in key_file.read_text(encoding="utf-8").splitlines():
+            line = line.strip()
+            if line.startswith("sk-"):
+                return line
+    settings_file = ROOT / "data" / "settings.json"
+    if settings_file.exists():
+        try:
+            return json.loads(settings_file.read_text(encoding="utf-8")).get(
+                "deepseek_api_key", ""
+            )
+        except Exception:
+            return ""
+    return ""
+
+
+@pytest.fixture()
+def real_llm_key(sandbox_config, monkeypatch):
+    """require_llm 用例显式使用真实 Key，其他用例仍由沙箱清空环境变量。"""
+    key = _read_real_deepseek_key()
+    if key:
+        monkeypatch.setenv("DEEPSEEK_API_KEY", key)
+    yield key
+
 
 def j(body):
     return body.get_json(silent=True) or {}
@@ -304,12 +337,13 @@ class TestE2ERealLLM:
     @pytest.mark.require_llm
     @pytest.mark.slow
     def test_e2e_real_deepseek_grading_returns_structured_json(self, client, student_headers,
-                                                               sample_math_txt, admin_headers):
+                                                               sample_math_txt, admin_headers,
+                                                               real_llm_key):
         # 先把样例知识库扫入
         client.post("/api/knowledge/scan", headers=admin_headers)
-        # 检查是否有 Key
+        # 检查是否有 Key（沙箱默认不读取真实 Key，本用例显式注入）
         import config
-        assert config.load_settings().get("deepseek_api_key"), \
+        assert config.load_settings().get("deepseek_api_key") and real_llm_key, \
             "请先配置 DeepSeek API Key 再运行 require_llm 测试"
 
         homework = (
