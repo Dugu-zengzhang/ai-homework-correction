@@ -68,13 +68,20 @@ def ui_env(sandbox_config, rag_engine_sandbox, tmp_path, monkeypatch):
         str(kb), source="folder", stage="小学", textbook_version="人教版"
     )
 
-    # 预置一条学生错题
+    # 预置一条批改记录与一条学生错题，让看板饼图有数据
     db_path = str(sandbox_config["DB_PATH"])
     conn = sqlite3.connect(db_path)
     student_id = conn.execute(
         "SELECT id FROM users WHERE username='student'"
     ).fetchone()[0]
     now = "2026-12-15 00:00:00"
+    conn.execute(
+        "INSERT INTO records (user_id, subject, grade, stage, textbook_version,"
+        " region, image_path, question_text, score, result_json, created_at)"
+        " VALUES (?,?,?,?,?,?,?,?,?,?,?)",
+        (student_id, "数学", "一年级上", "小学", "人教版", "福建省",
+         None, "1+1=?", "85", "{}", now),
+    )
     cur = conn.execute(
         "INSERT INTO mistakes (user_id, record_id, subject, grade, stage,"
         " textbook_version, question, student_answer, correct_answer,"
@@ -186,6 +193,8 @@ def test_dashboard_renders(ui_env, browser):
         page.wait_for_selector("#dash-cards .stat-card", timeout=15000)
         assert page.locator("#dash-cards .stat-card").count() >= 6
         assert "注册用户" in page.locator("#dash-cards").inner_text()
+        assert page.locator("#dash-record-subjects .pie").count() == 1
+        assert page.locator("#dash-mistake-subjects .pie").count() == 1
     finally:
         page.close()
 

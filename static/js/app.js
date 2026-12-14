@@ -806,6 +806,37 @@ function renderBarChart(el, items, countKey, labelKey, warn) {
   }).join("");
 }
 
+const PIE_COLORS = ["#4f6ef7", "#36b37e", "#f5a524", "#f76d6d", "#9b6df7", "#14b8a6", "#f97316", "#64748b"];
+
+function renderPieChart(el, items, labelKey, valueKey) {
+  if (!items || !items.length) {
+    el.innerHTML = '<div class="empty" style="padding:20px 0;"><span class="ico">🥧</span>暂无数据</div>';
+    return;
+  }
+  const total = items.reduce((s, i) => s + (Number(i[valueKey]) || 0), 0) || 1;
+  let acc = 0;
+  const stops = items.map((i, idx) => {
+    const start = acc;
+    acc += (Number(i[valueKey]) || 0) / total * 100;
+    const color = PIE_COLORS[idx % PIE_COLORS.length];
+    return `${color} ${start}% ${acc}%`;
+  });
+  const legend = items.map((i, idx) => {
+    const pct = Math.round((Number(i[valueKey]) || 0) / total * 1000) / 10;
+    const color = PIE_COLORS[idx % PIE_COLORS.length];
+    return `<div class="legend-item">
+      <span class="legend-dot" style="background:${color}"></span>
+      <span class="legend-label">${escapeHtml(String(i[labelKey] ?? "-"))}</span>
+      <span class="legend-value">${i[valueKey]}（${pct}%）</span>
+    </div>`;
+  }).join("");
+  el.innerHTML = `
+    <div class="pie-wrap">
+      <div class="pie" style="background: conic-gradient(${stops.join(",")});"></div>
+      <div class="legend">${legend}</div>
+    </div>`;
+}
+
 async function loadDashboard() {
   try {
     const d = await api("/api/stats/dashboard");
@@ -817,8 +848,8 @@ async function loadDashboard() {
       <div class="stat-card"><div class="num">${d.avg_score ?? "-"}</div><div class="lbl">平均得分</div></div>
       <div class="stat-card"><div class="num">${d.knowledge_doc_count}</div><div class="lbl">知识库资料</div></div>`;
     renderBarChart($("dash-recent"), d.recent_7d, "count", "date", false);
-    renderBarChart($("dash-record-subjects"), d.record_subjects, "count", "subject", false);
-    renderBarChart($("dash-mistake-subjects"), d.mistake_subjects, "count", "subject", true);
+    renderPieChart($("dash-record-subjects"), d.record_subjects, "subject", "count");
+    renderPieChart($("dash-mistake-subjects"), d.mistake_subjects, "subject", "count");
   } catch (e) {
     toast(e.message, "error");
   }

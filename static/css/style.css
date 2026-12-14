@@ -190,6 +190,13 @@ a { text-decoration: none; color: var(--primary); }
 .bar-fill { height: 100%; background: linear-gradient(90deg, #4f6ef7, #6a8bff); border-radius: 7px; }
 .bar-fill.warn { background: linear-gradient(90deg, #f5a524, #f77f24); }
 .bar-count { color: var(--text-2); text-align: right; font-weight: 700; }
+.pie-wrap { display: flex; gap: 22px; align-items: center; flex-wrap: wrap; }
+.pie { width: 180px; height: 180px; border-radius: 50%; flex-shrink: 0; box-shadow: 0 0 0 6px #fff, 0 6px 16px rgba(79,110,247,.18); }
+.legend { display: flex; flex-direction: column; gap: 8px; font-size: 13px; color: var(--text-2); min-width: 150px; }
+.legend-item { display: flex; align-items: center; gap: 9px; }
+.legend-dot { width: 11px; height: 11px; border-radius: 50%; flex-shrink: 0; }
+.legend-label { min-width: 44px; }
+.legend-value { margin-left: auto; color: var(--text-3); font-size: 12px; }
 
 /* 错题重练 */
 .practice-question { background: #f7f9ff; border-radius: 9px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; line-height: 1.7; }
