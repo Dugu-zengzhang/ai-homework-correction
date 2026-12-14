@@ -11,12 +11,14 @@
   --with-llm       包含需要真实 DeepSeek API Key 的测试（标记 require_llm）
   --with-ocr       包含需要本地 Tesseract OCR 的测试（标记 require_ocr）
   --slow           包含 slow 标记的测试（默认跳过）
+  --ui             包含浏览器 UI 自动化测试（标记 ui，需本机 Chrome/Edge 与 Playwright）
   --all            包含一切（slow + require_llm + require_ocr），外加生成覆盖率报告
 
 使用示例：
   python run_tests.py                       # 单元 + 集成 + E2E(mock LLM)
   python run_tests.py --unit                # 只跑 unit/
   python run_tests.py --with-llm --slow     # 连真实大模型一起跑
+  python run_tests.py --ui                  # 跑浏览器 UI 自动化测试
   python run_tests.py --e2e -k "隔离"        # 只跑名字含“隔离”的 e2e 用例
 """
 import subprocess
@@ -48,6 +50,7 @@ def main():
     with_llm  = has("--with-llm")
     with_ocr  = has("--with-ocr")
     with_slow = has("--slow")
+    with_ui   = has("--ui")
     all_mode  = has("--all")
 
     if all_mode:
@@ -67,10 +70,11 @@ def main():
     exclude = []
     include = []
 
-    # 默认排除：require_llm / require_ocr / slow
+    # 默认排除：require_llm / require_ocr / slow / ui
     if not with_llm:  exclude.append("require_llm")
     if not with_ocr:  exclude.append("require_ocr")
     if not with_slow: exclude.append("slow")
+    if not with_ui:   exclude.append("ui")
 
     # 只跑某一层：加 include marker
     if only_unit:   include.append("unit")

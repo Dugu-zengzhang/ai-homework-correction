@@ -143,7 +143,7 @@ python run.py
 
 ---
 
-## ✅ 跑自动化测试（143 条收集，默认 140 条全绿）
+## ✅ 跑自动化测试（146 条收集，默认 140 条全绿）
 
 ### 方式 1：⭐ 一键脚本（推荐，无真实 LLM 调用 / 不花钱）
 
@@ -151,7 +151,7 @@ python run.py
 python run_tests.py
 ```
 
-默认跑：Unit 81 + Integration 54 + E2E 5 = **140 条用例**，140 passed, 0 failed（另有 1 条 `require_llm`（同时标 `slow`）和 2 条 `require_ocr` 的用例默认跳过）。
+默认跑：Unit 81 + Integration 54 + E2E 5 = **140 条用例**，140 passed, 0 failed（另有 1 条 `require_llm`、2 条 `require_ocr` 和 3 条浏览器 `ui` 用例默认跳过）。
 
 ### 方式 2：按需切换模式
 
@@ -168,6 +168,9 @@ python run_tests.py --integration --e2e
 # ⚠️ 连真实 DeepSeek API 一起跑（需要配好 Key，会消耗额度）
 python run_tests.py --with-llm --slow
 
+# 浏览器 UI 自动化测试（需要 Chrome/Edge + pip install playwright）
+python run_tests.py --ui
+
 # 生成覆盖率报告（需要 pip install pytest-cov，会产出 htmlcov/index.html）
 python run_tests.py --all
 ```
@@ -176,7 +179,7 @@ python run_tests.py --all
 
 ```bash
 pip install pytest pytest-cov
-pytest tests -v --tb=short -m "not require_llm and not require_ocr and not slow"
+pytest tests -v --tb=short -m "not require_llm and not require_ocr and not slow and not ui"
 ```
 
 ---
@@ -188,6 +191,8 @@ pytest tests -v --tb=short -m "not require_llm and not require_ocr and not slow"
 | Unit | 81 | OCR-01/03、RAG-01~05/07/09/11/12、AI-05/06/07/09、字典五级校验（含地区）、边界与回归 |
 | Integration | 54 | AUTH-01~11、批改参数与地区校验、错题 CRUD（E2E-03/04/05）、作业原图访问控制、知识库与标签接口、数据看板、错题重练 |
 | E2E（Mock LLM） | 5 | ⭐ **E2E-01 主链路：批改→错题自动落库** ×2 / E2E-02 数据隔离 / E2E-07 设置生效 / Schema 链路 |
+
+> 另有 3 条浏览器 UI 自动化用例（知识库标签管理、数据看板、错题重练），运行 `python run_tests.py --ui`，默认不计入 140 条回归。
 | E2E（真实 LLM） | 1 | 真实 DeepSeek API 回归 2 道错题（需 `--with-llm --slow`） |
 
 ---
