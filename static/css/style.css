@@ -178,6 +178,22 @@ a { text-decoration: none; color: var(--primary); }
   padding: 10px 14px; font-size: 13px; color: var(--text-2); word-break: break-all;
   margin-bottom: 12px;
 }
+.doc-labels { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
+.doc-labels select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
+.label-chip { font-size: 11px; padding: 2px 8px; border-radius: 5px; background: var(--primary-light); color: var(--primary); }
+
+/* 数据看板 */
+.half { flex: 1; min-width: 320px; }
+.bar-chart { display: flex; flex-direction: column; gap: 9px; }
+.bar-row { display: grid; grid-template-columns: 64px 1fr 32px; align-items: center; gap: 10px; font-size: 13px; }
+.bar-track { background: #f0f2f7; height: 14px; border-radius: 7px; overflow: hidden; }
+.bar-fill { height: 100%; background: linear-gradient(90deg, #4f6ef7, #6a8bff); border-radius: 7px; }
+.bar-fill.warn { background: linear-gradient(90deg, #f5a524, #f77f24); }
+.bar-count { color: var(--text-2); text-align: right; font-weight: 700; }
+
+/* 错题重练 */
+.practice-question { background: #f7f9ff; border-radius: 9px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; line-height: 1.7; }
+.practice-feedback { margin-top: 12px; }
 
 /* Toast & 模态框 */
 #toast {

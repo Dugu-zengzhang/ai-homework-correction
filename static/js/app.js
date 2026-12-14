@@ -61,7 +61,10 @@ if (!user) location.href = "/";
 $("username-label").textContent = "你好，" + user.username;
 $("role-tag").textContent = user.role === "admin" ? "管理员" : "学生";
 $("role-tag").className = "role-tag " + (user.role === "admin" ? "admin" : "");
-if (user.role === "admin") $("nav-knowledge").style.display = "";
+if (user.role === "admin") {
+  $("nav-knowledge").style.display = "";
+  $("nav-dashboard").style.display = "";
+}
 
 document.querySelectorAll(".nav button").forEach((btn) => {
   btn.onclick = () => {
@@ -71,6 +74,7 @@ document.querySelectorAll(".nav button").forEach((btn) => {
     $("view-" + btn.dataset.view).classList.add("active");
     if (btn.dataset.view === "mistakes") loadMistakes();
     if (btn.dataset.view === "knowledge") loadKnowledge();
+    if (btn.dataset.view === "dashboard") loadDashboard();
   };
 });
 $("logout-btn").onclick = () => { localStorage.clear(); location.href = "/"; };
@@ -271,6 +275,36 @@ const filterCascade = setupCascade(
 gradeCascade.init();
 filterCascade.init();
 
+/* ============ 知识库标签选项与 RAG 筛选 ============ */
+const kStageOptions = FALLBACK_DICT.stages;
+const kTextbookAllOptions = [...new Set(Object.values(FALLBACK_DICT.textbooksByStage).flat())];
+
+function stageOptionsHtml(selected) {
+  const opts = ['<option value="">通用</option>'];
+  kStageOptions.forEach((s) => {
+    opts.push(`<option value="${escapeHtml(s)}" ${s === selected ? "selected" : ""}>${escapeHtml(s)}</option>`);
+  });
+  return opts.join("");
+}
+
+function textbookOptionsHtml(selected, stage) {
+  const list = stage ? (FALLBACK_DICT.textbooksByStage[stage] || []) : kTextbookAllOptions;
+  const opts = ['<option value="">通用</option>'];
+  list.forEach((t) => {
+    opts.push(`<option value="${escapeHtml(t)}" ${t === selected ? "selected" : ""}>${escapeHtml(t)}</option>`);
+  });
+  return opts.join("");
+}
+
+function initKnowledgeFilter() {
+  fillSelect($("k-stage-filter"), kStageOptions, "全部");
+  fillSelect($("k-textbook-filter"), kTextbookAllOptions, "全部");
+  $("k-stage-filter").onchange = () => {
+    const stage = $("k-stage-filter").value;
+    fillSelect($("k-textbook-filter"), stage ? FALLBACK_DICT.textbooksByStage[stage] || [] : kTextbookAllOptions, "全部");
+  };
+}
+
 /* ============ 分页（T-E10 ①，与后端 D-08 的 page/page_size 约定一致） ============ */
 const PAGE_SIZE = 20;
 
@@ -449,6 +483,7 @@ loadRecords(1);
 
 /* ============ 错题本 ============ */
 let mistakePage = 1;
+let mistakeCache = [];
 $("filter-btn").onclick = () => { mistakePage = 1; loadMistakes(1); };
 
 async function loadMistakes(page = mistakePage) {
@@ -470,6 +505,7 @@ async function loadMistakes(page = mistakePage) {
   try {
     const data = await api("/api/mistakes?" + params.toString());
     const items = data.items || [];
+    mistakeCache = items;
     mistakePage = data.page || 1;
     if (!items.length) {
       listEl.innerHTML = '<div class="empty"><span class="ico">📭</span>还没有错题，去批改一份作业吧～</div>';
@@ -490,6 +526,7 @@ async function loadMistakes(page = mistakePage) {
             <button class="mini-btn ${m.mastered ? "" : "done"}" onclick="toggleMastered(${m.id}, ${m.mastered ? 0 : 1})">
               ${m.mastered ? "标记未掌握" : "标记已掌握"}
             </button>
+            <button class="mini-btn" onclick="openPractice(${m.id})">🔁 重练</button>
             <button class="mini-btn del" onclick="deleteMistake(${m.id})">删除</button>
           </div>
         </div>
@@ -563,9 +600,29 @@ function renderDocs(docs) {
             ${d.source === "folder" ? "文件夹" : "上传"}</span>
         </div>
         <div class="doc-meta">${d.chunk_count} 个切片 · 入库时间 ${escapeHtml(d.created_at)}</div>
+        <div class="doc-labels">
+          <select id="doc-stage-${d.id}">${stageOptionsHtml(d.stage || "")}</select>
+          <select id="doc-textbook-${d.id}">${textbookOptionsHtml(d.textbook_version || "", d.stage || "")}</select>
+          <button class="mini-btn done" onclick="saveDocLabels(${d.id})">保存标签</button>
+          ${d.stage ? `<span class="label-chip">${escapeHtml(d.stage)}</span>` : ""}
+          ${d.textbook_version ? `<span class="label-chip">${escapeHtml(d.textbook_version)}</span>` : ""}
+        </div>
       </div>
       <button class="mini-btn del" onclick="deleteDoc(${d.id})">删除</button>
     </div>`).join("");
+}
+
+async function saveDocLabels(id) {
+  const stage = document.getElementById("doc-stage-" + id).value;
+  const textbook = document.getElementById("doc-textbook-" + id).value;
+  try {
+    await api(`/api/knowledge/${id}/labels`, {
+      method: "PUT",
+      jsonBody: { stage: stage || null, textbook_version: textbook || null },
+    });
+    toast("标签已保存", "success");
+    loadKnowledge();
+  } catch (e) { toast(e.message, "error"); }
 }
 
 async function deleteDoc(id) {
@@ -624,10 +681,13 @@ async function uploadKbFiles(fileList) {
 $("search-btn").onclick = async () => {
   const q = $("search-query").value.trim();
   if (!q) return toast("请输入要检索的题目或知识点", "error");
+  const stage = $("k-stage-filter").value;
+  const textbook = $("k-textbook-filter").value;
   $("search-result").innerHTML = "<p style='color:var(--text-3);padding:8px 0;'>检索中…</p>";
   try {
     const items = await api("/api/knowledge/search", {
-      method: "POST", jsonBody: { query: q },
+      method: "POST",
+      jsonBody: { query: q, stage: stage || null, textbook_version: textbook || null },
     });
     if (!items.length) {
       $("search-result").innerHTML = '<p style="padding:8px 0;color:var(--warning);">未检索到相关资料（可尝试更换关键词，或先向知识库添加教材）</p>';
@@ -658,3 +718,110 @@ $("save-settings-btn").onclick = async () => {
     loadKnowledge();
   } catch (e) { toast(e.message, "error"); }
 };
+
+/* ============ 错题重练 ============ */
+function openPractice(id) {
+  const m = mistakeCache.find((x) => x.id === id);
+  if (!m) return toast("错题不存在", "error");
+  $("practice-body").innerHTML = `
+    <div class="practice-question">${escapeHtml(m.question)}</div>
+    <div class="form-item">
+      <label>我的新作答</label>
+      <textarea id="practice-answer" rows="4" placeholder="写下这道题的新答案"></textarea>
+    </div>
+    <div id="practice-feedback" class="practice-feedback"></div>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn btn-primary" id="practice-submit">提交重练</button>
+      <button class="btn btn-ghost" id="practice-reset" style="display:none;">再练一次</button>
+    </div>`;
+  $("practice-mask").classList.add("show");
+  $("practice-submit").onclick = () => submitPractice(m);
+  $("practice-reset").onclick = () => openPractice(m.id);
+  $("practice-answer").focus();
+}
+
+function closePractice() {
+  $("practice-mask").classList.remove("show");
+}
+
+$("practice-close").onclick = closePractice;
+$("practice-mask").onclick = (e) => {
+  if (e.target === $("practice-mask")) closePractice();
+};
+
+async function submitPractice(m) {
+  const answer = $("practice-answer").value.trim();
+  if (!answer) return toast("请先写下新作答", "error");
+  const btn = $("practice-submit");
+  btn.disabled = true;
+  btn.textContent = "AI 批改中…";
+  try {
+    const data = await api(`/api/mistakes/${m.id}/practice`, {
+      method: "POST", jsonBody: { answer },
+    });
+    const r = data.result || {};
+    const q = (r.questions || [])[0] || {};
+    const ok = data.is_correct;
+    const cls = ok === true ? "" : ok === false ? "wrong" : "unknown";
+    const badge = ok === true ? "✅ 已掌握" : ok === false ? "❌ 仍错误" : "⚠️ 未判定";
+    const badgeCls = ok === true ? "right" : ok === false ? "wrong" : "unknown";
+    $("practice-feedback").innerHTML = `
+      <div class="q-card ${cls}">
+        <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
+        <div class="q-body">
+          ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
+          ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
+          ${q.error_reason ? `<p><span class="label">错误原因：</span>${escapeHtml(q.error_reason)}</p>` : ""}
+          ${r.overall_comment ? `<p><span class="label">评语：</span>${escapeHtml(r.overall_comment)}</p>` : ""}
+        </div>
+      </div>`;
+    if (ok === true) {
+      toast("恭喜，这道错题已标记为已掌握", "success");
+      loadMistakes();
+    }
+    $("practice-reset").style.display = "";
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "提交重练";
+  }
+}
+
+/* ============ 数据看板（管理员） ============ */
+function renderBarChart(el, items, countKey, labelKey, warn) {
+  if (!items || !items.length) {
+    el.innerHTML = '<div class="empty" style="padding:20px 0;"><span class="ico">📊</span>暂无数据</div>';
+    return;
+  }
+  const max = Math.max(...items.map((i) => i[countKey] || 0)) || 1;
+  el.innerHTML = items.map((i) => {
+    const v = i[countKey] || 0;
+    const pct = Math.max(4, Math.round((v / max) * 100));
+    return `<div class="bar-row">
+      <span>${escapeHtml(String(i[labelKey] ?? "-"))}</span>
+      <div class="bar-track"><div class="bar-fill ${warn ? "warn" : ""}" style="width:${pct}%"></div></div>
+      <span class="bar-count">${v}</span>
+    </div>`;
+  }).join("");
+}
+
+async function loadDashboard() {
+  try {
+    const d = await api("/api/stats/dashboard");
+    $("dash-cards").innerHTML = `
+      <div class="stat-card"><div class="num">${d.user_count}</div><div class="lbl">注册用户</div></div>
+      <div class="stat-card"><div class="num">${d.record_count}</div><div class="lbl">批改记录</div></div>
+      <div class="stat-card"><div class="num">${d.mistake_count}</div><div class="lbl">错题总数</div></div>
+      <div class="stat-card"><div class="num">${d.mastery_rate}%</div><div class="lbl">掌握率</div></div>
+      <div class="stat-card"><div class="num">${d.avg_score ?? "-"}</div><div class="lbl">平均得分</div></div>
+      <div class="stat-card"><div class="num">${d.knowledge_doc_count}</div><div class="lbl">知识库资料</div></div>`;
+    renderBarChart($("dash-recent"), d.recent_7d, "count", "date", false);
+    renderBarChart($("dash-record-subjects"), d.record_subjects, "count", "subject", false);
+    renderBarChart($("dash-mistake-subjects"), d.mistake_subjects, "count", "subject", true);
+  } catch (e) {
+    toast(e.message, "error");
+  }
+}
+
+initKnowledgeFilter();

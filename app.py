@@ -626,6 +626,61 @@ def update_mistake(mistake_id):
     return ok(msg="已更新掌握状态")
 
 
+@app.post("/api/mistakes/<int:mistake_id>/practice")
+@auth_required
+def practice_mistake(mistake_id):
+    """错题重练：学生重新作答后，由 AI 判断是否掌握；答对自动标记已掌握。"""
+    data = request.get_json(silent=True) or {}
+    answer = (data.get("answer") or "").strip()
+    if not answer:
+        return fail("请先写下你的新作答")
+
+    db = get_db()
+    row = db.execute(
+        "SELECT id, subject, grade, stage, textbook_version, question"
+        " FROM mistakes WHERE id=? AND user_id=?",
+        (mistake_id, g.user["id"]),
+    ).fetchone()
+    if not row:
+        return fail("错题不存在或无权操作", 403, 403)
+
+    mistake = dict(row)
+    question = mistake.get("question") or ""
+    stage = mistake.get("stage") or ""
+    textbook_version = mistake.get("textbook_version") or ""
+    contexts = rag_engine.search(
+        question, stage=stage or None, textbook_version=textbook_version or None,
+    )
+    homework_text = f"题目：{question}\n学生的新作答：{answer}"
+    try:
+        result = llm_service.grade_homework(
+            mistake.get("subject") or "综合",
+            mistake.get("grade") or "",
+            homework_text,
+            contexts,
+            stage=stage,
+            textbook_version=textbook_version,
+        )
+    except llm_service.LLMError as exc:
+        return fail(str(exc))
+    except Exception:
+        logger.exception("错题重练批改异常 mistake_id=%s", mistake_id)
+        return fail("重练批改暂时不可用，请稍后重试")
+
+    questions = result.get("questions") or []
+    first = questions[0] if questions else None
+    is_correct = first.get("is_correct") if first else None
+    if is_correct is True:
+        db.execute("UPDATE mistakes SET mastered=1 WHERE id=?", (mistake_id,))
+        db.commit()
+    return ok({
+        "is_correct": is_correct,
+        "mastered": is_correct is True,
+        "result": result,
+        "contexts": contexts,
+    }, "重练完成")
+
+
 @app.delete("/api/mistakes/<int:mistake_id>")
 @auth_required
 def delete_mistake(mistake_id):
@@ -852,6 +907,76 @@ def update_settings():
 @auth_required
 def llm_status_api():
     return ok(llm_service.llm_status())
+
+
+@app.get("/api/stats/dashboard")
+@admin_required
+def stats_dashboard():
+    """管理员数据看板：聚合用户、批改记录、错题与知识库统计。"""
+    db = get_db()
+    user_count = db.execute("SELECT COUNT(*) FROM users").fetchone()[0]
+    record_count = db.execute("SELECT COUNT(*) FROM records").fetchone()[0]
+    mistake_count = db.execute("SELECT COUNT(*) FROM mistakes").fetchone()[0]
+    mastered_count = db.execute(
+        "SELECT COUNT(*) FROM mistakes WHERE mastered=1"
+    ).fetchone()[0]
+    mastery_rate = round(mastered_count / mistake_count * 100, 1) if mistake_count else 0
+
+    scores = [
+        r[0] for r in db.execute(
+            "SELECT score FROM records WHERE score IS NOT NULL AND score != ''"
+        ).fetchall()
+    ]
+    avg_score = None
+    if scores:
+        nums = []
+        for score in scores:
+            try:
+                nums.append(float(str(score)))
+            except (TypeError, ValueError):
+                continue
+        if nums:
+            avg_score = round(sum(nums) / len(nums), 1)
+
+    record_subjects = db.execute(
+        "SELECT subject, COUNT(*) AS cnt FROM records"
+        " WHERE subject IS NOT NULL AND subject != ''"
+        " GROUP BY subject ORDER BY cnt DESC, subject"
+    ).fetchall()
+    mistake_subjects = db.execute(
+        "SELECT subject, COUNT(*) AS cnt FROM mistakes"
+        " WHERE subject IS NOT NULL AND subject != ''"
+        " GROUP BY subject ORDER BY cnt DESC, subject"
+    ).fetchall()
+
+    today = datetime.date.today()
+    recent_7d = []
+    for i in range(6, -1, -1):
+        day = today - datetime.timedelta(days=i)
+        key = day.strftime("%Y-%m-%d")
+        count = db.execute(
+            "SELECT COUNT(*) FROM records WHERE created_at LIKE ?", (key + "%",)
+        ).fetchone()[0]
+        recent_7d.append({"date": day.strftime("%m-%d"), "count": count})
+
+    knowledge = rag_engine.stats()
+    return ok({
+        "user_count": user_count,
+        "record_count": record_count,
+        "mistake_count": mistake_count,
+        "mastered_count": mastered_count,
+        "mastery_rate": mastery_rate,
+        "avg_score": avg_score,
+        "knowledge_doc_count": knowledge.get("doc_count", 0),
+        "knowledge_chunk_count": knowledge.get("chunk_count", 0),
+        "record_subjects": [
+            {"subject": r["subject"], "count": r["cnt"]} for r in record_subjects
+        ],
+        "mistake_subjects": [
+            {"subject": r["subject"], "count": r["cnt"]} for r in mistake_subjects
+        ],
+        "recent_7d": recent_7d,
+    })
 
 
 if __name__ == "__main__":

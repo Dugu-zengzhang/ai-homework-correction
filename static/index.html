@@ -13,6 +13,7 @@
       <button data-view="grade" class="active">✍️ 作业批改</button>
       <button data-view="mistakes">📕 我的错题本</button>
       <button data-view="knowledge" id="nav-knowledge" style="display:none;">📚 知识库管理</button>
+      <button data-view="dashboard" id="nav-dashboard" style="display:none;">📊 数据看板</button>
     </nav>
     <div class="user-box">
       <span id="username-label"></span>
@@ -159,6 +160,16 @@
             <button class="btn btn-primary" id="search-btn" style="width:100%;">检索</button>
           </div>
         </div>
+        <div class="row" style="margin-top:8px;">
+          <div class="form-item">
+            <label>学段</label>
+            <select id="k-stage-filter"></select>
+          </div>
+          <div class="form-item">
+            <label>教材版本</label>
+            <select id="k-textbook-filter"></select>
+          </div>
+        </div>
         <div id="search-result"></div>
       </div>
 
@@ -186,6 +197,25 @@
         <button class="btn btn-primary" id="save-settings-btn">保存设置</button>
       </div>
     </section>
+
+    <!-- ============ 数据看板（管理员） ============ -->
+    <section class="view" id="view-dashboard">
+      <div class="stat-grid" id="dash-cards"></div>
+      <div class="card">
+        <div class="card-title">📈 近 7 天批改量</div>
+        <div id="dash-recent" class="bar-chart"></div>
+      </div>
+      <div class="row">
+        <div class="card half">
+          <div class="card-title">📚 批改学科分布</div>
+          <div id="dash-record-subjects" class="bar-chart"></div>
+        </div>
+        <div class="card half">
+          <div class="card-title">📕 错题学科分布</div>
+          <div id="dash-mistake-subjects" class="bar-chart"></div>
+        </div>
+      </div>
+    </section>
   </main>
 
   <div id="toast"></div>
@@ -197,6 +227,16 @@
         <button class="modal-close" id="modal-close">×</button>
       </div>
       <div id="modal-body"></div>
+    </div>
+  </div>
+
+  <div class="modal-mask" id="practice-mask">
+    <div class="modal">
+      <div class="modal-head">
+        <strong id="practice-title">🔁 错题重练</strong>
+        <button class="modal-close" id="practice-close">×</button>
+      </div>
+      <div id="practice-body"></div>
     </div>
   </div>
 
