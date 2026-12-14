@@ -789,21 +789,74 @@ async function submitPractice(m) {
 }
 
 /* ============ 数据看板（管理员） ============ */
-function renderBarChart(el, items, countKey, labelKey, warn) {
+function _smoothPath(points) {
+  if (!points.length) return "";
+  if (points.length === 1) return `M ${points[0].x} ${points[0].y}`;
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const p0 = points[i - 1] || points[i];
+    const p1 = points[i];
+    const p2 = points[i + 1];
+    const p3 = points[i + 2] || p2;
+    const cp1x = p1.x + (p2.x - p0.x) / 6;
+    const cp1y = p1.y + (p2.y - p0.y) / 6;
+    const cp2x = p2.x - (p3.x - p1.x) / 6;
+    const cp2y = p2.y - (p3.y - p1.y) / 6;
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${p2.x} ${p2.y}`;
+  }
+  return d;
+}
+
+function renderLineBarChart(el, items, countKey, labelKey) {
   if (!items || !items.length) {
     el.innerHTML = '<div class="empty" style="padding:20px 0;"><span class="ico">📊</span>暂无数据</div>';
     return;
   }
-  const max = Math.max(...items.map((i) => i[countKey] || 0)) || 1;
-  el.innerHTML = items.map((i) => {
-    const v = i[countKey] || 0;
-    const pct = Math.max(4, Math.round((v / max) * 100));
-    return `<div class="bar-row">
-      <span>${escapeHtml(String(i[labelKey] ?? "-"))}</span>
-      <div class="bar-track"><div class="bar-fill ${warn ? "warn" : ""}" style="width:${pct}%"></div></div>
-      <span class="bar-count">${v}</span>
-    </div>`;
-  }).join("");
+  const W = 720;
+  const H = 260;
+  const padL = 32;
+  const padR = 20;
+  const padT = 30;
+  const padB = 44;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+  const max = Math.max(...items.map((i) => Number(i[countKey]) || 0)) || 1;
+  const step = plotW / items.length;
+  const barW = Math.min(30, step * 0.5);
+  const pts = items.map((i, idx) => {
+    const v = Number(i[countKey]) || 0;
+    return {
+      x: padL + step * idx + step / 2,
+      y: padT + plotH - (v / max) * plotH,
+      v,
+      label: i[labelKey],
+    };
+  });
+  const bars = pts.map((p) =>
+    `<rect x="${p.x - barW / 2}" y="${p.y}" width="${barW}" height="${H - padB - p.y}" rx="4" fill="url(#barGrad)"/>`
+  ).join("");
+  const lineD = _smoothPath(pts);
+  const areaD = lineD + ` L ${pts[pts.length - 1].x} ${H - padB} L ${pts[0].x} ${H - padB} Z`;
+  const dots = pts.map((p) =>
+    `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#fff" stroke="#4f6ef7" stroke-width="2.5"><title>${escapeHtml(String(p.label ?? ""))}：${p.v}</title></circle>`
+  ).join("");
+  const labels = pts.map((p) =>
+    `<text x="${p.x}" y="${H - padB + 22}" text-anchor="middle" font-size="12" fill="#6b7280">${escapeHtml(String(p.label ?? "-"))}</text>`
+  ).join("");
+  el.innerHTML = `
+    <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="近 7 天批改量柱状折线图">
+      <defs>
+        <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="#6a8bff"/>
+          <stop offset="100%" stop-color="#c7d2fe"/>
+        </linearGradient>
+      </defs>
+      ${bars}
+      <path d="${areaD}" fill="#4f6ef7" opacity="0.08"/>
+      <path d="${lineD}" fill="none" stroke="#4f6ef7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      ${dots}
+      ${labels}
+    </svg>`;
 }
 
 const PIE_COLORS = ["#4f6ef7", "#36b37e", "#f5a524", "#f76d6d", "#9b6df7", "#14b8a6", "#f97316", "#64748b"];
@@ -847,7 +900,7 @@ async function loadDashboard() {
       <div class="stat-card"><div class="num">${d.mastery_rate}%</div><div class="lbl">掌握率</div></div>
       <div class="stat-card"><div class="num">${d.avg_score ?? "-"}</div><div class="lbl">平均得分</div></div>
       <div class="stat-card"><div class="num">${d.knowledge_doc_count}</div><div class="lbl">知识库资料</div></div>`;
-    renderBarChart($("dash-recent"), d.recent_7d, "count", "date", false);
+    renderLineBarChart($("dash-recent"), d.recent_7d, "count", "date");
     renderPieChart($("dash-record-subjects"), d.record_subjects, "subject", "count");
     renderPieChart($("dash-mistake-subjects"), d.mistake_subjects, "subject", "count");
   } catch (e) {

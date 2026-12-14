@@ -193,6 +193,7 @@ def test_dashboard_renders(ui_env, browser):
         page.wait_for_selector("#dash-cards .stat-card", timeout=15000)
         assert page.locator("#dash-cards .stat-card").count() >= 6
         assert "注册用户" in page.locator("#dash-cards").inner_text()
+        assert page.locator("#dash-recent .chart-svg").count() == 1
         assert page.locator("#dash-record-subjects .pie").count() == 1
         assert page.locator("#dash-mistake-subjects .pie").count() == 1
     finally:
