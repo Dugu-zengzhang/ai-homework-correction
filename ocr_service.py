@@ -7,7 +7,9 @@
 
 如需接入百度 OCR 等云服务，可在此文件新增 provider，业务代码无需改动。
 """
+import os
 import re
+import shutil
 
 
 def clean_ocr_text(text: str) -> str:
@@ -35,6 +37,26 @@ def ocr_image(image_path: str) -> dict:
             "engine": "manual",
             "note": f"未启用自动 OCR（缺少依赖 {missing}），请手动录入题目，或执行 pip install -r requirements-ocr.txt。",
         }
+
+    # Tesseract 不在 PATH 时，尝试从常见安装目录自动定位。
+    # 这样用户按 README 安装引擎后，即使还没有重开终端也能使用 OCR。
+    pytesseract_module = getattr(pytesseract, "pytesseract", None)
+    if pytesseract_module is not None:
+        cmd = getattr(pytesseract_module, "tesseract_cmd", "tesseract")
+        if not os.path.isfile(cmd) and shutil.which(cmd) is None:
+            local_app_data = os.environ.get("LOCALAPPDATA", "")
+            candidates = [
+                os.path.join(local_app_data, "Programs", "Tesseract-OCR", "tesseract.exe")
+                if local_app_data else "",
+                os.path.join(os.environ.get("ProgramFiles", r"C:\Program Files"),
+                             "Tesseract-OCR", "tesseract.exe"),
+                os.path.join(os.environ.get("ProgramFiles(x86)", r"C:\Program Files (x86)"),
+                             "Tesseract-OCR", "tesseract.exe"),
+            ]
+            for candidate in candidates:
+                if candidate and os.path.isfile(candidate):
+                    pytesseract_module.tesseract_cmd = candidate
+                    break
 
     try:
         text = pytesseract.image_to_string(
