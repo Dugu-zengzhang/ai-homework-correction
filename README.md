@@ -17,7 +17,7 @@
 | 🤖 AI 智能批改 | DeepSeek V3 OpenAI 兼容接口，**三层 JSON 稳定保障**（JSON 模式优先 → 端点降级重试 → 非 JSON 二次补请求），返回总分、总评、逐题（对错/得分/参考答案/错误原因/知识点/解析） | Epic-04 |
 | 📒 错题本 | 错题自动落库（is_correct=False 自动收录）；按学科/掌握状态/关键词筛选；标记已掌握 / 删除 / 原图预览 | Epic-05 |
 | 🛠 管理员后台 | 知识库上传 / 文件夹扫描入库 / 资料删除 / RAG 召回测试 / DeepSeek 配置与 RAG 参数动态调整 | Epic-03 Admin |
-| ✅ 自动化测试 | pytest 三层测试金字塔：**Unit 29 / Integration 27 / E2E 4 = 60 条全通过 0 失败** | Epic-06 |
+| ✅ 自动化测试 | pytest 三层测试金字塔：**Unit 81 / Integration 48 / E2E 5 = 134 条全通过 0 失败** | Epic-06 |
 
 ---
 
@@ -66,11 +66,11 @@ ai-homework-check/
 │   ├── index.html / app.js     # 主界面 3 Tab：作业批改 / 错题本 / 知识库管理
 │   └── css/style.css           # 全局样式（模块分区）
 │
-├── tests/                      # 自动化测试 60 条全通过
+├── tests/                      # 自动化测试 134 条全通过（137 收集，3 豁免）
 │   ├── conftest.py             # 公共 fixtures：沙箱 DB / 4 个用户 token / 独立 RAG 实例（互不污染）
-│   ├── unit/test_unit_core.py              # Unit：OCR清洗 + RAG切片/分词/TF-IDF + LLM纯逻辑（29 条）
-│   ├── integration/test_api_integration.py # Integration：认证 11 条 + 批改参数 + 错题 CRUD + 知识库（27 条）
-│   └── e2e/test_e2e_pipeline.py            # E2E：主链路批改→错题落库 + 数据隔离 + 设置生效（4 条 + 1 条真实 LLM）
+│   ├── unit/                   # Unit：OCR清洗 + RAG切片/分词/TF-IDF + LLM + 字典/边界/回归（81 条）
+│   ├── integration/            # Integration：认证 + 批改参数 + 错题 CRUD + 知识库 + 标签（48 条）
+│   └── e2e/test_e2e_pipeline.py            # E2E：主链路批改→错题落库 + 数据隔离 + Schema + 设置生效（5 条 + 1 条真实 LLM）
 │
 └── data/                       # 运行时数据（与代码严格分离）
     ├── app.db                  # SQLite 数据库（首次启动自动建表 + 默认账号）
@@ -89,7 +89,7 @@ ai-homework-check/
 | 🏅 **刘广**（组长） | 后端 + 总协调 + 测试统筹 | ① Flask 主服务 & 数据库表设计 & 初始化 ② JWT 登录鉴权 & 权限装饰器 ③ 启动脚本 run.py ④ 跨模块联调 & 最终验收 | [app.py](app.py) · [config.py](config.py) · [run.py](run.py) |
 | **周浩** | 需求 + 后端服务层 | ① OCR 服务适配 & 降级策略 ② AI 批改服务封装 ③ 异常处理 & 错误码统一 ④ 需求文档规范对接 | [ocr_service.py](ocr_service.py) · [llm_service.py](llm_service.py) |
 | **粱祺** | 前端负责人 + Jira 任务拆解 | ① 登录页 UI & 鉴权前端拦截 ② 主界面（批改 / 错题 / 知识库）3 个 Tab + 全部交互逻辑 ③ 全局样式 & 响应式 ④ Jira 任务编号与代码行一一映射 | [static/](static/) |
-| **王晨宇** | 文档整合 + RAG 后端 + 测试方案 | ① 自研 TF-IDF RAG 引擎（切片/分词/向量化/检索） ② 知识库管理员接口 ③ 两次实验报告 & 本 README 整合输出 ④ 60 条自动化测试用例设计与实现 | [rag_engine.py](rag_engine.py) · [tests/](tests/) · [run_tests.py](run_tests.py) |
+| **王晨宇** | 文档整合 + RAG 后端 + 测试方案 | ① 自研 TF-IDF RAG 引擎（切片/分词/向量化/检索） ② 知识库管理员接口 ③ 两次实验报告 & 本 README 整合输出 ④ 134 条自动化测试用例设计与实现 | [rag_engine.py](rag_engine.py) · [tests/](tests/) · [run_tests.py](run_tests.py) |
 
 ---
 
@@ -135,7 +135,7 @@ python run.py
 
 ---
 
-## ✅ 跑自动化测试（112 条，默认 110 条全绿）
+## ✅ 跑自动化测试（137 条收集，默认 134 条全绿）
 
 ### 方式 1：⭐ 一键脚本（推荐，无真实 LLM 调用 / 不花钱）
 
@@ -143,7 +143,7 @@ python run.py
 python run_tests.py
 ```
 
-默认跑：Unit 68 + Integration 38 + E2E 4 = **110 条用例**，110 passed, 0 failed（另有 2 条标记 `require_llm` / `require_ocr` 的用例默认跳过）。
+默认跑：Unit 81 + Integration 48 + E2E 5 = **134 条用例**，134 passed, 0 failed（另有 1 条 `require_llm`（同时标 `slow`）和 2 条 `require_ocr` 的用例默认跳过）。
 
 ### 方式 2：按需切换模式
 
@@ -177,9 +177,9 @@ pytest tests -v --tb=short -m "not require_llm and not require_ocr and not slow"
 
 | 层级 | 用例数 | 覆盖的 Jira 测试方案编号 |
 |------|-------|------------------------|
-| Unit | 69 | OCR-01/03、RAG-01~05/07/09/11/12、AI-05/06/07/09、字典五级校验（含地区） |
-| Integration | 38 | AUTH-01~11、批改参数与地区校验、错题 CRUD（E2E-03/04/05）、作业原图访问控制、知识库 RAG-08/09/10 |
-| E2E（Mock LLM） | 4 | ⭐ **E2E-01 主链路：批改→错题自动落库** ×2 / E2E-02 数据隔离 / E2E-07 设置生效 |
+| Unit | 81 | OCR-01/03、RAG-01~05/07/09/11/12、AI-05/06/07/09、字典五级校验（含地区）、边界与回归 |
+| Integration | 48 | AUTH-01~11、批改参数与地区校验、错题 CRUD（E2E-03/04/05）、作业原图访问控制、知识库与标签接口 |
+| E2E（Mock LLM） | 5 | ⭐ **E2E-01 主链路：批改→错题自动落库** ×2 / E2E-02 数据隔离 / E2E-07 设置生效 / Schema 链路 |
 | E2E（真实 LLM） | 1 | 真实 DeepSeek API 回归 2 道错题（需 `--with-llm --slow`） |
 
 ---
@@ -222,7 +222,7 @@ python -c "import ocr_service; print(ocr_service.ocr_image('screenshots/login.pn
 
 | 版本 | 内容 | 状态 |
 |------|------|------|
-| **V1.0 MVP** | Epic-01/02/03/04/05 核心 + Epic-07 登录鉴权 + 60 条自动化测试 | ✅ 已交付 |
+| **V1.0 MVP** | Epic-01/02/03/04/05 核心 + Epic-07 登录鉴权 + 134 条自动化测试 | ✅ 已交付 |
 | V1.1 | Epic-08 爬虫知识库 + 错题本 PDF 导出 + 云端 OCR（百度/阿里） | 🔜 计划中 |
 
 ---
