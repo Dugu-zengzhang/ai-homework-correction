@@ -3,9 +3,12 @@
 敏感信息（API Key）通过 data/settings.json 或环境变量管理，不硬编码。
 """
 import json
+import logging
 import os
 import secrets
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 BASE_DIR = Path(__file__).resolve().parent
 DATA_DIR = BASE_DIR / "data"
@@ -55,8 +58,11 @@ def load_settings() -> dict:
     if SETTINGS_PATH.exists():
         try:
             settings.update(json.loads(SETTINGS_PATH.read_text(encoding="utf-8")))
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.warning(
+                "配置文件解析失败，已回退默认配置：%s（%s: %s）",
+                SETTINGS_PATH, type(exc).__name__, exc,
+            )
     # 从项目根目录的 api_key.txt 读取 Key（自动识别 sk- 开头的一行）
     if not settings.get("deepseek_api_key") and API_KEY_PATH.exists():
         for line in API_KEY_PATH.read_text(encoding="utf-8").splitlines():

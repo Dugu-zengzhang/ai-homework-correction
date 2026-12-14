@@ -3,6 +3,7 @@
 覆盖测试用例：AUTH-01~11、（批改接口参数校验）、错题 CRUD、知识库上传/删除、管理员权限等。
 """
 import json
+import logging
 import os
 import sys
 from pathlib import Path
@@ -169,7 +170,8 @@ class TestAuth:
         assert j(resp)["code"] == 403
 
     @pytest.mark.integration
-    def test_admin_can_access_settings(self, client, admin_headers):
+    def test_admin_can_access_settings(self, client, admin_headers, sandbox_config,
+                                       caplog):
         resp = client.get("/api/settings", headers=admin_headers)
         assert resp.status_code == 200
         assert j(resp)["code"] == 0
@@ -178,6 +180,20 @@ class TestAuth:
         assert "chunk_size" in body
         assert "top_k" in body
         assert "min_score" in body
+
+        # D-06：配置文件损坏时不能静默回退，需记录告警并继续使用默认值。
+        settings_path = sandbox_config["SETTINGS_PATH"]
+        settings_path.write_text(json.dumps({"chunk_size": 600}), encoding="utf-8")
+        assert j(client.get("/api/settings", headers=admin_headers))["data"]["chunk_size"] == 600
+
+        settings_path.write_text("{ 损坏的 JSON", encoding="utf-8")
+        caplog.clear()
+        with caplog.at_level(logging.WARNING, logger="config"):
+            resp = client.get("/api/settings", headers=admin_headers)
+        assert resp.status_code == 200 and j(resp)["code"] == 0
+        assert j(resp)["data"]["chunk_size"] == 500
+        assert "配置文件解析失败" in caplog.text
+        assert "settings.json" in caplog.text
 
     # --- AUTH-11 登录态：刷新 token 后 /me 可查 ---
     @pytest.mark.integration
