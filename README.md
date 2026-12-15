@@ -113,7 +113,7 @@ cd ai-homework-check
 python run.py
 ```
 
-> Windows 用户也可以双击项目根目录的 `启动.bat`。它使用 PATH 中的 `python`；本机仍推荐使用上面的 Python 3.13 命令。
+> Windows 用户也可以双击项目根目录的 `启动.bat`：提供「启动 / 重启 / 停止」菜单，重启会先结束旧服务再启动；也提供 [重启.bat](重启.bat) 一键重启。脚本会优先使用本机的 Python 3.13。
 
 > 💡 **脚本会自动帮你做 6 件事**：检查 Python 版本 → 安装缺失依赖（Flask / requests / PyJWT / pypdf 等）→ 创建 data/uploads 等目录 → 检查 DeepSeek API Key（没配也能启动，后续在后台补）→ 检查 5000 端口占用 → 初始化数据库 + 默认账号。
 >
