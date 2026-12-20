@@ -511,15 +511,66 @@ async function loadRecords(page = recordPage) {
         <span class="kp-tag">${escapeHtml(r.subject || "综合")}</span>
         ${r.grade ? `<span class="kp-tag">${escapeHtml(r.grade)}</span>` : ""}
         <span class="record-score">${r.score === null || r.score === undefined || r.score === "" ? "未评分" : escapeHtml(r.score) + " 分"}</span>
+        <button class="mini-btn done" data-detail="${r.id}">📖 查看详情</button>
         ${r.image_url ? `<button class="mini-btn" data-img="${escapeHtml(r.image_url)}">查看原图</button>` : ""}
       </div>`).join("");
     listEl.querySelectorAll("button[data-img]").forEach((btn) => {
       btn.onclick = () => showImage(btn.dataset.img);
     });
+    listEl.querySelectorAll("button[data-detail]").forEach((btn) => {
+      btn.onclick = () => openRecordDetail(Number(btn.dataset.detail));
+    });
     renderPager(pagerEl, data, loadRecords);
   } catch (e) {
     listEl.innerHTML = "";
     pagerEl.innerHTML = "";
+    toast(e.message, "error");
+  }
+}
+
+async function openRecordDetail(id) {
+  showModal("📋 批改详情", '<p style="color:var(--text-3);padding:8px 0;">加载中…</p>');
+  try {
+    const r = await api(`/api/records/${id}`);
+    const res = r.result || {};
+    const meta = [r.stage, r.subject, r.textbook_version, r.grade].filter(Boolean)
+      .map((x) => `<span class="kp-tag">${escapeHtml(x)}</span>`).join("");
+    const hasScore = res.score !== null && res.score !== undefined && res.score !== "";
+    const field = (label, val) =>
+      val ? `<p><span class="label">${label}</span>${escapeHtml(val)}</p>` : "";
+    const questions = (res.questions || []).map((q) => {
+      const correct = q.is_correct;
+      const cls = correct === true ? "" : correct === false ? "wrong" : "unknown";
+      const badge = correct === true
+        ? '<span class="q-badge right">✔ 回答正确</span>'
+        : correct === false
+          ? '<span class="q-badge wrong">✘ 回答错误</span>'
+          : '<span class="q-badge unknown">— 仅提供参考答案</span>';
+      return `<div class="q-card ${cls}">
+        <div class="q-head"><strong>📝 ${escapeHtml(q.question || "题目")}</strong>${badge}</div>
+        <div class="q-body">
+          ${field("我的作答：", q.student_answer)}
+          ${field("参考答案：", q.correct_answer)}
+          ${q.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(q.knowledge_point)}</span>` : ""}
+          ${field("错误原因：", q.error_reason)}
+          ${field("解析：", q.analysis)}
+          ${field("得分：", q.score)}
+        </div>
+      </div>`;
+    }).join("");
+    const html = `
+      <div class="quiz-meta">
+        ${meta}
+        <span class="kp-tag">${escapeHtml(r.created_at || "")}</span>
+        ${hasScore ? `<span class="kp-tag">得分 ${escapeHtml(res.score)}</span>` : ""}
+      </div>
+      ${res.overall_comment ? `<div class="quiz-tip"><strong>AI 总评：</strong>${escapeHtml(res.overall_comment)}</div>` : ""}
+      ${r.question_text ? `<div class="practice-question"><strong>提交内容：</strong><br>${escapeHtml(r.question_text)}</div>` : ""}
+      ${questions || '<p style="color:var(--text-3);padding:8px 0;">该记录暂无逐题解析</p>'}
+      ${r.image_url ? `<img class="preview-img" src="${escapeHtml(imgUrl(r.image_url))}" alt="作业原图">` : ""}`;
+    showModal("📋 批改详情", html);
+  } catch (e) {
+    showModal("📋 批改详情", `<p style="color:var(--danger);padding:8px 0;">${escapeHtml(e.message)}</p>`);
     toast(e.message, "error");
   }
 }

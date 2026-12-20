@@ -646,6 +646,30 @@ def list_records():
     return ok(items)
 
 
+@app.get("/api/records/<int:record_id>")
+@auth_required
+def record_detail(record_id):
+    """批改记录详情：返回逐题批改结果（参考答案、解析、错误原因），供学生复习查看。"""
+    db = get_db()
+    row = db.execute(
+        "SELECT id, subject, grade, stage, textbook_version, region, image_path,"
+        " question_text, score, result_json, created_at FROM records"
+        " WHERE id=? AND user_id=?",
+        (record_id, g.user["id"]),
+    ).fetchone()
+    if not row:
+        return fail("批改记录不存在或无权查看", 404, 404)
+    item = dict(row)
+    if item.get("image_path"):
+        item["image_url"] = f"/uploads/{item['image_path']}"
+    try:
+        item["result"] = json.loads(item.get("result_json") or "{}")
+    except (TypeError, ValueError):
+        item["result"] = {}
+    item.pop("result_json", None)
+    return ok(item)
+
+
 @app.get("/api/mistakes")
 @auth_required
 def list_mistakes():
