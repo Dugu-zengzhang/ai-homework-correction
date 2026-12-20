@@ -368,6 +368,10 @@ $("grade-btn").onclick = async () => {
   $("grade-btn").disabled = true;
   try {
     const sel = gradeCascade.current();
+    lastGradeMeta = {
+      subject: sel.subject, grade: sel.grade, stage: sel.stage,
+      textbook_version: sel.textbook, region: sel.region,
+    };
     const data = await api("/api/homework/grade", {
       method: "POST",
       jsonBody: {
@@ -396,6 +400,9 @@ $("grade-btn").onclick = async () => {
   }
 };
 
+let lastGradeMeta = null;
+let lastGradeQuestions = [];
+
 function renderResult(data) {
   const r = data.result || {};
   const hasScore = r.score !== null && r.score !== undefined && r.score !== "";
@@ -409,7 +416,8 @@ function renderResult(data) {
       </div>`
   ).join("");
 
-  const questions = (r.questions || []).map((q) => {
+  lastGradeQuestions = r.questions || [];
+  const questions = lastGradeQuestions.map((q, idx) => {
     const correct = q.is_correct;
     const cls = correct === true ? "" : correct === false ? "wrong" : "unknown";
     const badge = correct === true
@@ -428,6 +436,9 @@ function renderResult(data) {
         ${field("错误原因：", q.error_reason)}
         ${field("解析：", q.analysis)}
         ${field("得分：", q.score)}
+      </div>
+      <div class="q-actions">
+        <button class="mini-btn" onclick="openAiQuestionFromResult(${idx})">🤖 同类新题</button>
       </div>
     </div>`;
   }).join("");
@@ -527,6 +538,7 @@ async function loadMistakes(page = mistakePage) {
               ${m.mastered ? "标记未掌握" : "标记已掌握"}
             </button>
             <button class="mini-btn" onclick="openPractice(${m.id})">🔁 重练</button>
+            <button class="mini-btn" onclick="openAiQuestion(${m.id})">🤖 同类新题</button>
             <button class="mini-btn del" onclick="deleteMistake(${m.id})">删除</button>
           </div>
         </div>
@@ -785,6 +797,319 @@ async function submitPractice(m) {
   } finally {
     btn.disabled = false;
     btn.textContent = "提交重练";
+  }
+}
+
+/* ============ 随机抽题 ============ */
+let quizState = null;
+
+if ($("quiz-btn")) $("quiz-btn").onclick = startQuiz;
+if ($("quiz-close")) $("quiz-close").onclick = closeQuiz;
+if ($("quiz-mask")) {
+  $("quiz-mask").onclick = (e) => {
+    if (e.target === $("quiz-mask")) closeQuiz();
+  };
+}
+
+function closeQuiz() {
+  $("quiz-mask").classList.remove("show");
+  quizState = null;
+}
+
+async function startQuiz() {
+  const fsel = filterCascade.current();
+  const body = {
+    count: parseInt($("quiz-count").value || "5", 10),
+    stage: fsel.stage,
+    subject: fsel.subject,
+    grade: fsel.grade,
+    textbook_version: fsel.textbook,
+    mastered: $("f-mastered").value,
+  };
+  $("quiz-title").textContent = "🎲 随机抽题";
+  $("quiz-body").innerHTML = '<div class="empty"><span class="ico">⏳</span>正在随机抽题…</div>';
+  $("quiz-mask").classList.add("show");
+  try {
+    const data = await api("/api/mistakes/quiz", { method: "POST", jsonBody: body });
+    const items = data.items || [];
+    if (!items.length) {
+      $("quiz-body").innerHTML =
+        '<div class="empty"><span class="ico">📭</span>当前筛选条件下没有错题可抽，先去批改作业或放宽筛选吧～</div>';
+      return;
+    }
+    quizState = { items, index: 0, right: 0, wrong: 0, unknown: 0 };
+    renderQuizQuestion();
+  } catch (e) {
+    $("quiz-body").innerHTML =
+      `<div class="empty"><span class="ico">⚠️</span>${escapeHtml(e.message)}</div>`;
+  }
+}
+
+function renderQuizQuestion() {
+  const s = quizState;
+  if (!s) return;
+  const m = s.items[s.index];
+  $("quiz-title").textContent = `🎲 随机抽题（第 ${s.index + 1} / ${s.items.length} 道）`;
+  $("quiz-body").innerHTML = `
+    <div class="quiz-meta">
+      <span class="kp-tag">${escapeHtml(m.subject || "综合")}</span>
+      ${m.grade ? `<span class="kp-tag">${escapeHtml(m.grade)}</span>` : ""}
+      ${m.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(m.knowledge_point)}</span>` : ""}
+    </div>
+    <div class="practice-question">${escapeHtml(m.question)}</div>
+    <div class="form-item">
+      <label>我的作答</label>
+      <textarea id="quiz-answer" rows="4" placeholder="写下这道题的新答案"></textarea>
+    </div>
+    <div id="quiz-feedback" class="practice-feedback"></div>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn btn-primary" id="quiz-submit">提交</button>
+      <button class="btn btn-ghost" id="quiz-next" style="display:none;">下一题</button>
+    </div>`;
+  $("quiz-submit").onclick = submitQuizAnswer;
+  $("quiz-answer").focus();
+}
+
+async function submitQuizAnswer() {
+  const s = quizState;
+  if (!s) return;
+  const m = s.items[s.index];
+  const answer = $("quiz-answer").value.trim();
+  if (!answer) return toast("请先写下作答", "error");
+  const btn = $("quiz-submit");
+  btn.disabled = true;
+  btn.textContent = "AI 批改中…";
+  try {
+    const data = await api(`/api/mistakes/${m.id}/practice`, {
+      method: "POST", jsonBody: { answer },
+    });
+    const r = data.result || {};
+    const q = (r.questions || [])[0] || {};
+    const v = data.is_correct;
+    if (v === true) s.right += 1;
+    else if (v === false) s.wrong += 1;
+    else s.unknown += 1;
+    const cls = v === true ? "" : v === false ? "wrong" : "unknown";
+    const badge = v === true ? "✅ 答对" : v === false ? "❌ 答错" : "⚠️ 未判定";
+    const badgeCls = v === true ? "right" : v === false ? "wrong" : "unknown";
+    $("quiz-feedback").innerHTML = `
+      <div class="q-card ${cls}">
+        <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
+        <div class="q-body">
+          ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
+          ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
+        </div>
+      </div>`;
+    btn.style.display = "none";
+    const next = $("quiz-next");
+    next.style.display = "";
+    next.textContent = s.index + 1 < s.items.length ? "下一题" : "查看结果";
+    next.onclick = nextQuiz;
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "提交";
+  }
+}
+
+function nextQuiz() {
+  const s = quizState;
+  if (!s) return;
+  s.index += 1;
+  if (s.index < s.items.length) {
+    renderQuizQuestion();
+    return;
+  }
+  renderQuizSummary();
+}
+
+function renderQuizSummary() {
+  const s = quizState;
+  if (!s) return;
+  $("quiz-title").textContent = "🎲 抽题结果";
+  $("quiz-body").innerHTML = `
+    <div class="quiz-summary">
+      <div class="stat-card"><div class="num">${s.items.length}</div><div class="lbl">本次抽题</div></div>
+      <div class="stat-card"><div class="num" style="color:var(--success)">${s.right}</div><div class="lbl">答对</div></div>
+      <div class="stat-card"><div class="num" style="color:var(--danger)">${s.wrong}</div><div class="lbl">答错</div></div>
+      <div class="stat-card"><div class="num">${s.unknown}</div><div class="lbl">未判定</div></div>
+    </div>
+    <p class="quiz-tip">答对的题目已自动标记为「已掌握」，答错的可以再抽一轮巩固。</p>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn btn-primary" id="quiz-again">再抽一轮</button>
+      <button class="btn btn-ghost" id="quiz-done">完成</button>
+    </div>`;
+  $("quiz-again").onclick = startQuiz;
+  $("quiz-done").onclick = () => {
+    closeQuiz();
+    loadMistakes();
+  };
+  loadMistakes();
+}
+
+/* ============ AI 同类新题 ============ */
+let aiQuestion = null;
+
+if ($("aiq-close")) $("aiq-close").onclick = closeAiQuestion;
+if ($("aiq-mask")) {
+  $("aiq-mask").onclick = (e) => {
+    if (e.target === $("aiq-mask")) closeAiQuestion();
+  };
+}
+
+function closeAiQuestion() {
+  $("aiq-mask").classList.remove("show");
+  aiQuestion = null;
+}
+
+function _aiqLoading() {
+  $("aiq-title").textContent = "🤖 AI 同类新题";
+  $("aiq-body").innerHTML =
+    '<div class="empty"><span class="ico">⏳</span>AI 正在生成同类型新题…</div>';
+  $("aiq-mask").classList.add("show");
+}
+
+function _aiqError(e, retry) {
+  $("aiq-body").innerHTML = `
+    <div class="empty"><span class="ico">⚠️</span>${escapeHtml(e.message)}</div>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn btn-ghost" id="aiq-retry">重试</button>
+    </div>`;
+  if ($("aiq-retry")) $("aiq-retry").onclick = retry;
+}
+
+/* 错题本入口：基于某道错题出题 */
+async function openAiQuestion(id) {
+  const m = mistakeCache.find((x) => x.id === id);
+  if (!m) return toast("错题不存在", "error");
+  _aiqLoading();
+  try {
+    const data = await api(`/api/mistakes/${id}/generate`, {
+      method: "POST", jsonBody: {},
+    });
+    aiQuestion = {
+      mistakeId: id,
+      sourceQuestion: m.question,
+      subject: m.subject || "综合",
+      meta: {
+        grade: m.grade || "", stage: m.stage || "",
+        textbook_version: m.textbook_version || "", region: m.region || "",
+      },
+      question: data.question,
+      knowledge_point: data.knowledge_point,
+      regenerate: () => openAiQuestion(id),
+    };
+    renderAiQuestion();
+  } catch (e) {
+    _aiqError(e, () => openAiQuestion(id));
+  }
+}
+
+/* 批改结果页入口：基于本次批改的某道题出题 */
+async function openAiQuestionFromResult(index) {
+  const q = lastGradeQuestions[index];
+  if (!q || !q.question) return toast("题目不存在", "error");
+  const meta = lastGradeMeta || {};
+  _aiqLoading();
+  try {
+    const data = await api("/api/homework/generate", {
+      method: "POST",
+      jsonBody: {
+        question: q.question,
+        knowledge_point: q.knowledge_point || "",
+        error_reason: q.error_reason || "",
+        subject: meta.subject, grade: meta.grade, stage: meta.stage,
+        textbook_version: meta.textbook_version, region: meta.region,
+      },
+    });
+    aiQuestion = {
+      mistakeId: null,
+      sourceQuestion: q.question,
+      subject: meta.subject || "综合",
+      meta,
+      question: data.question,
+      knowledge_point: data.knowledge_point,
+      regenerate: () => openAiQuestionFromResult(index),
+    };
+    renderAiQuestion();
+  } catch (e) {
+    _aiqError(e, () => openAiQuestionFromResult(index));
+  }
+}
+
+function renderAiQuestion() {
+  const a = aiQuestion;
+  if (!a) return;
+  $("aiq-title").textContent = "🤖 AI 同类新题";
+  $("aiq-body").innerHTML = `
+    <p class="quiz-tip">根据${a.mistakeId ? "你的错题" : "本道题"}「${escapeHtml(a.sourceQuestion)}」生成，考查同一知识点：</p>
+    <div class="quiz-meta">
+      <span class="kp-tag">${escapeHtml(a.subject || "综合")}</span>
+      ${a.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(a.knowledge_point)}</span>` : ""}
+      <span class="kp-tag">🤖 AI 出题</span>
+    </div>
+    <div class="practice-question">${escapeHtml(a.question)}</div>
+    <div class="form-item">
+      <label>我的作答</label>
+      <textarea id="aiq-answer" rows="4" placeholder="写下你的答案"></textarea>
+    </div>
+    <div id="aiq-feedback" class="practice-feedback"></div>
+    <div class="row" style="margin-top:12px;">
+      <button class="btn btn-primary" id="aiq-submit">提交</button>
+      <button class="btn btn-ghost" id="aiq-again" style="display:none;">再来一道</button>
+    </div>`;
+  $("aiq-submit").onclick = submitAiAnswer;
+  $("aiq-answer").focus();
+}
+
+async function submitAiAnswer() {
+  const a = aiQuestion;
+  if (!a) return;
+  const answer = $("aiq-answer").value.trim();
+  if (!answer) return toast("请先写下作答", "error");
+  const btn = $("aiq-submit");
+  btn.disabled = true;
+  btn.textContent = "AI 批改中…";
+  try {
+    const url = a.mistakeId
+      ? `/api/mistakes/${a.mistakeId}/check-generated`
+      : "/api/homework/check-generated";
+    const body = a.mistakeId
+      ? { question: a.question, answer }
+      : {
+          question: a.question, answer,
+          subject: a.subject, grade: a.meta.grade, stage: a.meta.stage,
+          textbook_version: a.meta.textbook_version, region: a.meta.region,
+        };
+    const data = await api(url, { method: "POST", jsonBody: body });
+    const r = data.result || {};
+    const q = (r.questions || [])[0] || {};
+    const v = data.is_correct;
+    const cls = v === true ? "" : v === false ? "wrong" : "unknown";
+    const badge = v === true ? "✅ 已掌握" : v === false ? "❌ 还需练习" : "⚠️ 未判定";
+    const badgeCls = v === true ? "right" : v === false ? "wrong" : "unknown";
+    $("aiq-feedback").innerHTML = `
+      <div class="q-card ${cls}">
+        <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
+        <div class="q-body">
+          ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
+          ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
+          ${q.error_reason ? `<p><span class="label">错误原因：</span>${escapeHtml(q.error_reason)}</p>` : ""}
+        </div>
+      </div>`;
+    if (v === true) {
+      toast(a.mistakeId ? "恭喜，这道错题已标记为已掌握" : "答对了，这个知识点掌握得不错", "success");
+      if (a.mistakeId) loadMistakes();
+    }
+    btn.style.display = "none";
+    $("aiq-again").style.display = "";
+    $("aiq-again").onclick = a.regenerate;
+  } catch (e) {
+    toast(e.message, "error");
+  } finally {
+    btn.disabled = false;
+    btn.textContent = "提交";
   }
 }
 

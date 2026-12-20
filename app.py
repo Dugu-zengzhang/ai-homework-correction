@@ -486,6 +486,91 @@ def homework_grade():
     }, "批改完成")
 
 
+@app.post("/api/homework/generate")
+@auth_required
+def homework_generate_question():
+    """AI 出题（批改结果页）：依据批改结果中的某道题生成同类型新题。
+
+    与错题本入口不同，此处题目可能尚未入库为错题，因此按题目内容直接出题，
+    只返回新题面（不含答案与解析）。
+    """
+    data = request.get_json(silent=True) or {}
+    question = (data.get("question") or "").strip()
+    if not question:
+        return fail("题目内容为空，无法出题")
+
+    subject = (data.get("subject") or "综合").strip()
+    grade = (data.get("grade") or "").strip()
+    stage = (data.get("stage") or "").strip()
+    textbook_version = (data.get("textbook_version") or data.get("textbook") or "").strip()
+    region = (data.get("region") or "").strip()
+    knowledge_point = (data.get("knowledge_point") or "").strip()
+    error_reason = (data.get("error_reason") or "").strip()
+
+    contexts = rag_engine.search(
+        question, stage=stage or None, textbook_version=textbook_version or None,
+    )
+    try:
+        generated = llm_service.generate_similar_question(
+            subject, grade, question, contexts,
+            knowledge_point=knowledge_point,
+            error_reason=error_reason,
+            stage=stage, textbook_version=textbook_version, region=region,
+        )
+    except llm_service.LLMError as exc:
+        return fail(str(exc))
+    except Exception:
+        logger.exception("AI 出题异常 user_id=%s", g.user["id"])
+        return fail("AI 出题暂时不可用，请稍后重试")
+
+    return ok({
+        "question": generated["question"],
+        "knowledge_point": generated["knowledge_point"],
+    }, "AI 已生成同类型新题")
+
+
+@app.post("/api/homework/check-generated")
+@auth_required
+def homework_check_generated():
+    """批改学生对 AI 生成题的作答（不写批改记录、不写错题本，仅反馈掌握情况）。"""
+    data = request.get_json(silent=True) or {}
+    question = (data.get("question") or "").strip()
+    answer = (data.get("answer") or "").strip()
+    if not question:
+        return fail("缺少题目内容，请重新生成")
+    if not answer:
+        return fail("请先写下你的作答")
+
+    subject = (data.get("subject") or "综合").strip()
+    grade = (data.get("grade") or "").strip()
+    stage = (data.get("stage") or "").strip()
+    textbook_version = (data.get("textbook_version") or data.get("textbook") or "").strip()
+    region = (data.get("region") or "").strip()
+
+    contexts = rag_engine.search(
+        question, stage=stage or None, textbook_version=textbook_version or None,
+    )
+    homework_text = f"题目：{question}\n学生的新作答：{answer}"
+    try:
+        result = llm_service.grade_homework(
+            subject, grade, homework_text, contexts,
+            stage=stage, textbook_version=textbook_version, region=region,
+        )
+    except llm_service.LLMError as exc:
+        return fail(str(exc))
+    except Exception:
+        logger.exception("AI 变式题批改异常 user_id=%s", g.user["id"])
+        return fail("批改暂时不可用，请稍后重试")
+
+    questions = result.get("questions") or []
+    first = questions[0] if questions else None
+    return ok({
+        "is_correct": first.get("is_correct") if first else None,
+        "result": result,
+        "contexts": contexts,
+    }, "批改完成")
+
+
 # ========================= 批改记录 & 错题本（Epic-05） =========================
 
 def _parse_pagination():
@@ -679,6 +764,166 @@ def practice_mistake(mistake_id):
         "result": result,
         "contexts": contexts,
     }, "重练完成")
+
+
+@app.post("/api/mistakes/quiz")
+@auth_required
+def mistake_quiz():
+    """随机抽题：从当前学生的错题中随机抽取若干道重新作答。
+
+    入参：count（1~20）、stage / subject / grade / textbook_version / mastered（可选筛选）。
+    返回题目不含答案与解析，避免提前看到参考答案。
+    """
+    data = request.get_json(silent=True) or {}
+    try:
+        count = int(data.get("count") or 5)
+    except (TypeError, ValueError):
+        count = 5
+    count = max(1, min(count, 20))
+
+    subject = (data.get("subject") or "").strip()
+    stage = (data.get("stage") or "").strip()
+    textbook = (data.get("textbook_version") or data.get("textbook") or "").strip()
+    grade = (data.get("grade") or "").strip()
+    mastered = str(data.get("mastered") or "").strip()
+
+    where = " WHERE user_id=?"
+    params = [g.user["id"]]
+    if subject:
+        where += " AND subject=?"
+        params.append(subject)
+    if stage:
+        where += " AND stage=?"
+        params.append(stage)
+    if textbook:
+        where += " AND textbook_version=?"
+        params.append(textbook)
+    if grade:
+        where += " AND grade=?"
+        params.append(grade)
+    if mastered in ("0", "1"):
+        where += " AND mastered=?"
+        params.append(int(mastered))
+
+    db = get_db()
+    available = db.execute(
+        "SELECT COUNT(*) FROM mistakes" + where, params
+    ).fetchone()[0]
+    rows = db.execute(
+        "SELECT id, subject, grade, knowledge_point, question, created_at"
+        " FROM mistakes" + where + " ORDER BY RANDOM() LIMIT ?",
+        params + [count],
+    ).fetchall()
+    items = [dict(r) for r in rows]
+    return ok({"items": items, "count": len(items), "available": available})
+
+
+@app.post("/api/mistakes/<int:mistake_id>/generate")
+@auth_required
+def generate_mistake_question(mistake_id):
+    """AI 出题：依据某道错题生成同知识点、同题型的变式题。
+
+    只返回新题面（不含答案与解析），学生提交后由 check_generated_answer 批改。
+    """
+    db = get_db()
+    row = db.execute(
+        "SELECT id, subject, grade, stage, textbook_version, question,"
+        " knowledge_point, error_reason FROM mistakes"
+        " WHERE id=? AND user_id=?",
+        (mistake_id, g.user["id"]),
+    ).fetchone()
+    if not row:
+        return fail("错题不存在或无权操作", 403, 403)
+
+    mistake = dict(row)
+    contexts = rag_engine.search(
+        mistake.get("question") or "",
+        stage=mistake.get("stage") or None,
+        textbook_version=mistake.get("textbook_version") or None,
+    )
+    try:
+        generated = llm_service.generate_similar_question(
+            mistake.get("subject") or "综合",
+            mistake.get("grade") or "",
+            mistake.get("question") or "",
+            contexts,
+            knowledge_point=mistake.get("knowledge_point") or "",
+            error_reason=mistake.get("error_reason") or "",
+            stage=mistake.get("stage") or "",
+            textbook_version=mistake.get("textbook_version") or "",
+        )
+    except llm_service.LLMError as exc:
+        return fail(str(exc))
+    except Exception:
+        logger.exception("AI 出题异常 mistake_id=%s", mistake_id)
+        return fail("AI 出题暂时不可用，请稍后重试")
+
+    return ok({
+        "question": generated["question"],
+        "knowledge_point": generated["knowledge_point"],
+        "source_mistake_id": mistake_id,
+    }, "AI 已生成同类型新题")
+
+
+@app.post("/api/mistakes/<int:mistake_id>/check-generated")
+@auth_required
+def check_generated_answer(mistake_id):
+    """批改学生对 AI 生成题的作答；答对则把原错题标记为已掌握。
+
+    入参：question（AI 生成的题干，前端原样回传）、answer（学生作答）。
+    该题不写入错题本，仅返回是否掌握的反馈。
+    """
+    data = request.get_json(silent=True) or {}
+    question = (data.get("question") or "").strip()
+    answer = (data.get("answer") or "").strip()
+    if not question:
+        return fail("缺少题目内容，请重新生成")
+    if not answer:
+        return fail("请先写下你的作答")
+
+    db = get_db()
+    row = db.execute(
+        "SELECT id, subject, grade, stage, textbook_version FROM mistakes"
+        " WHERE id=? AND user_id=?",
+        (mistake_id, g.user["id"]),
+    ).fetchone()
+    if not row:
+        return fail("错题不存在或无权操作", 403, 403)
+
+    mistake = dict(row)
+    stage = mistake.get("stage") or ""
+    textbook_version = mistake.get("textbook_version") or ""
+    contexts = rag_engine.search(
+        question, stage=stage or None, textbook_version=textbook_version or None,
+    )
+    homework_text = f"题目：{question}\n学生的新作答：{answer}"
+    try:
+        result = llm_service.grade_homework(
+            mistake.get("subject") or "综合",
+            mistake.get("grade") or "",
+            homework_text,
+            contexts,
+            stage=stage,
+            textbook_version=textbook_version,
+        )
+    except llm_service.LLMError as exc:
+        return fail(str(exc))
+    except Exception:
+        logger.exception("AI 变式题批改异常 mistake_id=%s", mistake_id)
+        return fail("批改暂时不可用，请稍后重试")
+
+    questions = result.get("questions") or []
+    first = questions[0] if questions else None
+    is_correct = first.get("is_correct") if first else None
+    if is_correct is True:
+        db.execute("UPDATE mistakes SET mastered=1 WHERE id=?", (mistake_id,))
+        db.commit()
+    return ok({
+        "is_correct": is_correct,
+        "mastered": is_correct is True,
+        "result": result,
+        "contexts": contexts,
+    }, "批改完成")
 
 
 @app.delete("/api/mistakes/<int:mistake_id>")

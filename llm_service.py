@@ -297,6 +297,97 @@ def grade_homework(subject: str, grade: str, homework_text: str, contexts: list,
     return result
 
 
+GENERATE_PROMPT_TEMPLATE = """你是一名经验丰富、善于因材施教的中小学{grade}{subject}老师。
+学生做错了下面这道题，请围绕同一个知识点，为他出一道「同类型的新题」用于检验掌握情况。{scope}
+
+【学生做错的原题】
+{question}
+
+【原题知识点】{knowledge_point}
+【学生当时的错误原因】{error_reason}
+
+【知识库检索到的参考资料】（来自电子教材/习题库，出题口径与参考答案优先以此为准）
+{context}
+
+出题要求：
+1. 必须与原题考查同一个知识点、同一种题型和解题方法，难度相当，不超纲；
+2. 更换数字、情境或表述方式，不能照抄原题；
+3. 题目表述清晰、条件完整，答案唯一且便于判分；
+4. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
+{{
+  "question": "新题目内容",
+  "answer": "参考答案，含关键步骤",
+  "analysis": "解题思路与易错点提示",
+  "knowledge_point": "本题考查的知识点"
+}}"""
+
+
+def _format_contexts(contexts: list) -> str:
+    """把 RAG 召回结果拼成提示词里的参考资料段。"""
+    if not contexts:
+        return "（知识库未检索到相关资料，请依据你的学科知识谨慎出题并在解析中注明）"
+    blocks = []
+    for idx, item in enumerate(contexts, 1):
+        blocks.append(
+            f"[资料{idx}] 来源：《{item['doc_name']}》（相关度 {item['score']}）\n"
+            f"{item['content']}"
+        )
+    return "\n\n".join(blocks)
+
+
+def generate_similar_question(subject: str, grade: str, question: str, contexts: list,
+                              knowledge_point: str = "", error_reason: str = "",
+                              stage: str = "", textbook_version: str = "",
+                              region: str = "") -> dict:
+    """AI 出题：依据学生的错题生成同知识点、同题型的新题。
+
+    返回 {"question", "answer", "analysis", "knowledge_point"}。
+    answer 是否下发给前端由接口层控制（默认不下发，避免学生提前看到答案）。
+    """
+    question = (question or "").strip()
+    if not question:
+        raise LLMError("原题内容为空，无法出题。")
+
+    prompt = GENERATE_PROMPT_TEMPLATE.format(
+        grade=grade or "中小学",
+        subject=subject or "综合",
+        scope=_build_scope(stage, textbook_version, region),
+        question=question,
+        knowledge_point=knowledge_point or "（原题未标注，请自行判断）",
+        error_reason=error_reason or "（未记录）",
+        context=_format_contexts(contexts),
+    )
+    messages = [
+        {"role": "system", "content": SYSTEM_PROMPT},
+        {"role": "user", "content": prompt},
+    ]
+
+    raw = _post_chat(messages, timeout=90)
+    try:
+        result = _extract_json(raw)
+    except Exception:
+        # 与批改一致：容错重试一次，明确要求只输出 JSON
+        messages.append({"role": "assistant", "content": raw})
+        messages.append({
+            "role": "user",
+            "content": "你上一次的输出不是合法 JSON。请严格只输出符合约定结构的 JSON，不要输出其他任何内容。",
+        })
+        raw = _post_chat(messages, timeout=90)
+        result = _extract_json(raw)
+
+    if not isinstance(result, dict):
+        raise LLMError("AI 出题结果格式异常，请稍后重试。")
+    new_question = str(result.get("question") or "").strip()
+    if not new_question:
+        raise LLMError("AI 未能生成有效题目，请稍后重试。")
+    return {
+        "question": new_question,
+        "answer": str(result.get("answer") or "").strip(),
+        "analysis": str(result.get("analysis") or "").strip(),
+        "knowledge_point": str(result.get("knowledge_point") or knowledge_point or "").strip(),
+    }
+
+
 def llm_status() -> dict:
     settings = config.load_settings()
     return {

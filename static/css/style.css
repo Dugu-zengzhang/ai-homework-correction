@@ -139,6 +139,7 @@ a { text-decoration: none; color: var(--primary); }
 .q-badge.right { background: #e6f7f0; color: var(--success); }
 .q-badge.wrong { background: #fdecec; color: var(--danger); }
 .q-badge.unknown { background: #f0f1f4; color: var(--text-2); }
+.q-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 10px; }
 .kp-tag { display: inline-block; font-size: 12px; background: var(--primary-light); color: var(--primary); border-radius: 6px; padding: 2px 9px; margin: 4px 6px 0 0; }
 .q-body p { margin: 5px 0; }
 .q-body .label { color: var(--text-3); font-size: 12px; font-weight: 700; margin-right: 4px; }
@@ -202,6 +203,13 @@ a { text-decoration: none; color: var(--primary); }
 /* 错题重练 */
 .practice-question { background: #f7f9ff; border-radius: 9px; padding: 12px 14px; margin-bottom: 12px; font-size: 14px; line-height: 1.7; }
 .practice-feedback { margin-top: 12px; }
+
+/* 随机抽题 & AI 同类新题 */
+.quiz-meta { display: flex; gap: 6px; flex-wrap: wrap; margin-bottom: 10px; }
+.quiz-summary { display: flex; gap: 10px; flex-wrap: wrap; }
+.quiz-summary .stat-card { flex: 1; min-width: 100px; padding: 14px 16px; }
+.quiz-summary .stat-card .num { font-size: 22px; }
+.quiz-tip { color: var(--text-3); font-size: 13px; line-height: 1.7; margin-bottom: 10px; }
 
 /* Toast & 模态框 */
 #toast {
