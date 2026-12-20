@@ -67,6 +67,10 @@
         </div>
         <div class="ocr-note" id="dict-note"></div>
         <div class="form-item">
+          <label>限定检索资料（可选，仅从勾选的教材/资料中检索；不选则按上方学段 / 教材版本检索全部资料）</label>
+          <div class="doc-picker" id="c-docs"></div>
+        </div>
+        <div class="form-item">
           <label>题目与作答内容（识别文本，可修改）</label>
           <textarea id="question-text" rows="7"
             placeholder="上传图片后这里会自动填入识别文字；也可以直接把题目和你的作答粘贴到这里，例如：&#10;1. 25×4=90（  ）&#10;2. 一个长方形长8cm宽5cm，面积是多少？我算的是35平方厘米。"></textarea>
@@ -161,6 +165,12 @@
 
       <div class="card">
         <div class="card-title">🔍 RAG 检索测试 <span class="sub">输入题目，预览知识库召回的参考资料</span></div>
+        <div class="uploader compact" id="search-uploader">
+          <div class="ico">📤</div>
+          <div><strong>点击选择</strong> 或将题目图片拖拽到此处，OCR 识别后自动填入检索内容</div>
+        </div>
+        <input type="file" id="search-image-input" accept="image/*" hidden>
+        <div class="ocr-note" id="search-ocr-note"></div>
         <div class="row">
           <div class="form-item" style="flex:3;">
             <input id="search-query" placeholder="例如：长方形面积怎么计算？">
@@ -178,6 +188,10 @@
             <label>教材版本</label>
             <select id="k-textbook-filter"></select>
           </div>
+        </div>
+        <div class="form-item" style="margin-top:8px;">
+          <label>限定检索资料（可选，仅从勾选的教材/资料中检索）</label>
+          <div class="doc-picker" id="k-docs"></div>
         </div>
         <div id="search-result"></div>
       </div>

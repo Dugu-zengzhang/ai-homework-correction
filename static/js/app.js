@@ -275,6 +275,39 @@ const filterCascade = setupCascade(
 gradeCascade.init();
 filterCascade.init();
 
+/* ============ 限定检索资料（多选） ============ */
+async function loadDocPicker(containerId) {
+  const el = $(containerId);
+  if (!el) return;
+  const checked = new Set(selectedDocIds(containerId));
+  el.innerHTML = '<span class="empty-mini">加载资料列表…</span>';
+  try {
+    const docs = await api("/api/knowledge/docs");
+    if (!docs.length) {
+      el.innerHTML = '<span class="empty-mini">知识库暂无资料</span>';
+      return;
+    }
+    el.innerHTML = docs.map((d) => {
+      const tags = [d.stage, d.textbook_version].filter(Boolean).join(" · ");
+      const label = escapeHtml(d.filename) + (tags ? `（${escapeHtml(tags)}）` : "");
+      return `<label class="doc-check" title="${escapeHtml(d.filename)}">
+        <input type="checkbox" value="${d.id}" ${checked.has(Number(d.id)) ? "checked" : ""}>
+        <span>${label}</span>
+      </label>`;
+    }).join("");
+  } catch (e) {
+    el.innerHTML = '<span class="empty-mini">资料列表加载失败</span>';
+  }
+}
+
+function selectedDocIds(containerId) {
+  const el = $(containerId);
+  if (!el) return [];
+  return [...el.querySelectorAll('input[type="checkbox"]:checked')].map((i) => Number(i.value));
+}
+
+loadDocPicker("c-docs");
+
 /* ============ 知识库标签选项与 RAG 筛选 ============ */
 const kStageOptions = FALLBACK_DICT.stages;
 const kTextbookAllOptions = [...new Set(Object.values(FALLBACK_DICT.textbooksByStage).flat())];
@@ -383,6 +416,7 @@ $("grade-btn").onclick = async () => {
         grade: sel.grade,
         question_text: text,
         image_name: currentImage ? currentImage.image_name : null,
+        doc_ids: selectedDocIds("c-docs"),
       },
     });
     renderResult(data);
@@ -589,6 +623,8 @@ async function loadKnowledge() {
         <div class="lbl">DeepSeek ${stats.llm.configured ? "已配置" : "未配置 Key"}</div></div>
       <div class="stat-card"><div class="num" style="font-size:15px;">${escapeHtml(stats.llm.model || "-")}</div><div class="lbl">当前模型</div></div>`;
     renderDocs(stats.docs || []);
+    loadDocPicker("c-docs");
+    loadDocPicker("k-docs");
     const s = await api("/api/settings");
     $("set-baseurl").value = s.deepseek_base_url || "";
     $("set-model").value = s.deepseek_model || "";
@@ -699,7 +735,12 @@ $("search-btn").onclick = async () => {
   try {
     const items = await api("/api/knowledge/search", {
       method: "POST",
-      jsonBody: { query: q, stage: stage || null, textbook_version: textbook || null },
+      jsonBody: {
+        query: q,
+        stage: stage || null,
+        textbook_version: textbook || null,
+        doc_ids: selectedDocIds("k-docs"),
+      },
     });
     if (!items.length) {
       $("search-result").innerHTML = '<p style="padding:8px 0;color:var(--warning);">未检索到相关资料（可尝试更换关键词，或先向知识库添加教材）</p>';
@@ -716,6 +757,47 @@ $("search-btn").onclick = async () => {
     toast(e.message, "error");
   }
 };
+
+/* RAG 检索页：图片上传 → OCR → 自动填入检索内容 */
+const searchUploader = $("search-uploader");
+const searchImageInput = $("search-image-input");
+if (searchUploader && searchImageInput) {
+  searchUploader.onclick = () => searchImageInput.click();
+  ["dragover", "dragenter"].forEach((ev) =>
+    searchUploader.addEventListener(ev, (e) => {
+      e.preventDefault();
+      searchUploader.classList.add("drag");
+    })
+  );
+  ["dragleave", "drop"].forEach((ev) =>
+    searchUploader.addEventListener(ev, (e) => {
+      e.preventDefault();
+      searchUploader.classList.remove("drag");
+    })
+  );
+  searchUploader.addEventListener("drop", (e) => {
+    const file = e.dataTransfer.files[0];
+    if (file) handleSearchImage(file);
+  });
+  searchImageInput.onchange = () =>
+    searchImageInput.files[0] && handleSearchImage(searchImageInput.files[0]);
+}
+
+async function handleSearchImage(file) {
+  if (!file.type.startsWith("image/")) return toast("请选择图片文件", "error");
+  const fd = new FormData();
+  fd.append("image", file);
+  $("search-ocr-note").textContent = "图片上传中，正在进行 OCR 识别…";
+  try {
+    const data = await api("/api/homework/upload", { method: "POST", body: fd });
+    if (data.ocr_text) $("search-query").value = data.ocr_text;
+    $("search-ocr-note").textContent = (data.ocr_engine === "tesseract" ? "✅ 本地 OCR 识别完成，" : "ℹ️ ") +
+      (data.ocr_text ? "已填入检索内容，可修改后点击「检索」。" : (data.ocr_note || "未识别到文字，请手动输入题目。"));
+  } catch (e) {
+    $("search-ocr-note").textContent = "";
+    toast(e.message, "error");
+  }
+}
 
 $("save-settings-btn").onclick = async () => {
   const body = {

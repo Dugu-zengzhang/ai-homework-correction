@@ -108,6 +108,11 @@ a { text-decoration: none; color: var(--primary); }
 }
 .uploader:hover, .uploader.drag { border-color: var(--primary); background: var(--primary-light); }
 .uploader .ico { font-size: 34px; }
+.uploader.compact {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  padding: 12px 16px; margin-bottom: 12px; text-align: left;
+}
+.uploader.compact .ico { font-size: 22px; }
 .uploader .hint { font-size: 12px; color: var(--text-3); margin-top: 6px; }
 .preview-img { max-width: 100%; max-height: 260px; border-radius: 10px; margin-top: 12px; border: 1px solid var(--border); }
 .ocr-note { font-size: 12px; color: var(--warning); margin: 8px 0; }
@@ -182,6 +187,18 @@ a { text-decoration: none; color: var(--primary); }
 .doc-labels { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 8px; align-items: center; }
 .doc-labels select { padding: 5px 8px; border: 1px solid var(--border); border-radius: 6px; font-size: 12px; }
 .label-chip { font-size: 11px; padding: 2px 8px; border-radius: 5px; background: var(--primary-light); color: var(--primary); }
+
+/* 限定检索资料（多选） */
+.doc-picker {
+  display: flex; flex-wrap: wrap; gap: 6px; max-height: 104px; overflow-y: auto;
+  border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; background: #fff;
+}
+.doc-picker .doc-check {
+  display: inline-flex; align-items: center; gap: 5px; font-size: 12.5px;
+  padding: 3px 9px; border-radius: 6px; background: #f7f9ff; color: var(--text-2); cursor: pointer;
+}
+.doc-picker .doc-check input { margin: 0; }
+.doc-picker .empty-mini { font-size: 12px; color: var(--text-3); }
 
 /* 数据看板 */
 .half { flex: 1; min-width: 320px; }

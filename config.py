@@ -53,6 +53,10 @@ DEFAULT_SETTINGS = {
     # OCR：留空则自动探测 tesseract.exe / 项目根 tessdata 文件夹
     "tesseract_cmd": "",
     "tessdata_prefix": "",
+    # 扫描件 PDF 自动 OCR 的最大页数（0 表示不限制；默认 20 页避免超大扫描件阻塞过久）
+    "pdf_ocr_max_pages": 20,
+    # 扫描件 PDF 并行 OCR 的线程数（0 = 自动按 CPU 核数，最多 16）
+    "pdf_ocr_workers": 0,
 }
 
 
@@ -84,6 +88,10 @@ def load_settings() -> dict:
         settings["tesseract_cmd"] = os.getenv("TESSERACT_CMD")
     if os.getenv("TESSDATA_PREFIX"):
         settings["tessdata_prefix"] = os.getenv("TESSDATA_PREFIX")
+    if os.getenv("PDF_OCR_MAX_PAGES"):
+        settings["pdf_ocr_max_pages"] = os.getenv("PDF_OCR_MAX_PAGES")
+    if os.getenv("PDF_OCR_WORKERS"):
+        settings["pdf_ocr_workers"] = os.getenv("PDF_OCR_WORKERS")
     return settings
 
 

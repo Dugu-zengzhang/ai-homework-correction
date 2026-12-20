@@ -371,6 +371,19 @@ def api_dict():
 
 # ========================= 作业批改主链路（Epic-01/02/03/04） =========================
 
+def _parse_doc_ids(raw) -> list:
+    """解析前端提交的资料 ID 列表（限定检索资料范围），非法项忽略。"""
+    if not isinstance(raw, list):
+        return []
+    ids = []
+    for item in raw:
+        try:
+            ids.append(int(item))
+        except (TypeError, ValueError):
+            continue
+    return ids
+
+
 @app.post("/api/homework/upload")
 @auth_required
 def homework_upload():
@@ -428,11 +441,14 @@ def homework_grade():
     if not valid:
         return fail(msg)
 
-    # RAG 召回（按学段 / 教材版本过滤，避免跨学段资料串库）
+    # RAG 召回：学生可勾选限定资料（只检索正在学/学过的教材，避免超纲）；
+    # 未勾选时按学段 / 教材版本过滤，避免跨学段资料串库
+    doc_ids = _parse_doc_ids(data.get("doc_ids"))
     contexts = rag_engine.search(
         question_text,
         stage=stage or None,
         textbook_version=textbook_version or None,
+        doc_ids=doc_ids or None,
     )
 
     # AI 批改
@@ -1009,7 +1025,16 @@ def knowledge_upload():
             results.append({"filename": original, "ok": True,
                             "msg": f"已入库，{doc['chunk_count']} 个切片"})
         except Exception as exc:
-            results.append({"filename": original, "ok": False, "msg": str(exc)})
+            msg = str(exc)
+            if "相同内容的资料已存在" in msg:
+                # 重复资料：清理刚保存的副本文件并提示已存在（不当作失败）
+                try:
+                    os.remove(path)
+                except OSError:
+                    pass
+                results.append({"filename": original, "ok": True, "msg": msg})
+            else:
+                results.append({"filename": original, "ok": False, "msg": msg})
     return ok({"results": results})
 
 
@@ -1043,6 +1068,7 @@ def knowledge_search():
         query,
         stage=(data.get("stage") or "").strip() or None,
         textbook_version=(data.get("textbook_version") or "").strip() or None,
+        doc_ids=_parse_doc_ids(data.get("doc_ids")) or None,
     ))
 
 
