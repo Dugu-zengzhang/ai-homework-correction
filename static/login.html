@@ -6,35 +6,96 @@
   <title>登录 · AI 智能作业批改平台</title>
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
-<body>
+<body class="auth-body">
   <div class="auth-wrap">
-    <div class="auth-card">
-      <div class="auth-logo">📘✏️</div>
-      <div class="auth-title">AI 智能作业批改平台</div>
-      <div class="auth-sub">拍照上传 · RAG 知识库检索 · AI 即时批改 · 错题自动整理</div>
 
-      <div class="auth-tabs">
-        <button id="tab-login" class="active" type="button">登录</button>
-        <button id="tab-register" type="button">注册</button>
+    <!-- 左侧：品牌视觉区 -->
+    <section class="auth-hero">
+      <div class="hero-brand">
+        <div class="brand-logo">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5"/><path d="M22 10v6"/></svg>
+        </div>
+        <span>智批 AI · 作业批改平台</span>
       </div>
 
-      <form id="auth-form" onsubmit="return false;">
-        <div class="form-item">
-          <label>用户名</label>
-          <input id="username" placeholder="请输入用户名" autocomplete="username">
-        </div>
-        <div class="form-item">
-          <label>密码</label>
-          <input id="password" type="password" placeholder="请输入密码（至少 6 位）" autocomplete="current-password">
-        </div>
-        <button id="submit-btn" class="btn btn-primary btn-block" type="submit">登 录</button>
-      </form>
-
-      <div class="auth-tip">
-        演示账号：管理员 admin / admin123 ，学生 student / 123456
+      <div class="hero-copy">
+        <h1>让每一份作业<br>都被<span class="hl">认真批改</span></h1>
+        <p>上传作业照片，AI 结合教材知识库逐题批改、定位错因、整理错题，把时间还给真正的学习。</p>
       </div>
-    </div>
+
+      <ul class="hero-feats">
+        <li>
+          <span class="f-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m8 16 4-4 4 4"/></svg></span>
+          <div><strong>拍照即批</strong><small>OCR 识别后逐题判定对错，并给出分步解析</small></div>
+        </li>
+        <li>
+          <span class="f-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg></span>
+          <div><strong>知识库增强</strong><small>结合本地教材资料检索，答案更贴合课堂进度</small></div>
+        </li>
+        <li>
+          <span class="f-ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg></span>
+          <div><strong>错题闭环</strong><small>错题自动收录，支持重练、随机抽题与同类新题</small></div>
+        </li>
+      </ul>
+
+      <div class="hero-foot">AI 智能作业批改平台 · V1.0</div>
+    </section>
+
+    <!-- 右侧：表单区 -->
+    <section class="auth-panel">
+      <div class="auth-card">
+        <div class="auth-head">
+          <h2 id="auth-heading">欢迎回来</h2>
+          <p class="auth-sub" id="auth-subtitle">登录你的账号，继续今天的学习</p>
+        </div>
+
+        <div class="auth-tabs">
+          <button id="tab-login" class="active" type="button">登录</button>
+          <button id="tab-register" type="button">注册</button>
+        </div>
+
+        <form id="auth-form" onsubmit="return false;">
+          <div class="form-item">
+            <label for="username">用户名</label>
+            <div class="input-wrap">
+              <span class="input-ic">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>
+              </span>
+              <input id="username" placeholder="请输入用户名" autocomplete="username">
+            </div>
+          </div>
+          <div class="form-item">
+            <label for="password">密码</label>
+            <div class="input-wrap">
+              <span class="input-ic">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4"/></svg>
+              </span>
+              <input id="password" type="password" placeholder="请输入密码（至少 6 位）" autocomplete="current-password">
+              <button type="button" class="pwd-toggle" id="pwd-toggle" title="显示 / 隐藏密码" aria-label="显示或隐藏密码">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/><circle cx="12" cy="12" r="3"/></svg>
+              </button>
+            </div>
+          </div>
+          <div class="auth-hint" id="auth-hint" style="display:none;"></div>
+          <button id="submit-btn" class="btn btn-primary btn-block" type="submit">登 录</button>
+        </form>
+
+        <div class="auth-divider"><span>演示账号 · 点击自动填入</span></div>
+        <div class="demo-accounts">
+          <button type="button" class="demo-chip" data-u="admin" data-p="admin123">
+            <span class="dot"></span>
+            <div><strong>管理员</strong><small>admin / admin123</small></div>
+          </button>
+          <button type="button" class="demo-chip" data-u="student" data-p="123456">
+            <span class="dot student"></span>
+            <div><strong>学生</strong><small>student / 123456</small></div>
+          </button>
+        </div>
+      </div>
+      <p class="auth-foot">AI 智能作业批改平台 · 本地服务</p>
+    </section>
   </div>
+
   <div id="toast"></div>
   <script src="/static/js/login.js"></script>
 </body>

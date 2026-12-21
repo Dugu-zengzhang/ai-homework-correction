@@ -23,6 +23,25 @@ function toast(msg, type = "") {
   setTimeout(() => (el.className = ""), 2800);
 }
 
+/* 内联 SVG 图标（与页面设计系统保持一致，stroke 风格） */
+const _svg = (inner) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${inner}</svg>`;
+const ICON = {
+  target: _svg('<circle cx="12" cy="12" r="9"/><circle cx="12" cy="12" r="5"/><circle cx="12" cy="12" r="1.2" fill="currentColor"/>'),
+  file: _svg('<path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><line x1="8" y1="13" x2="16" y2="13"/><line x1="8" y1="17" x2="13" y2="17"/>'),
+  database: _svg('<ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/>'),
+  layers: _svg('<polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>'),
+  plug: _svg('<path d="M9 2v6"/><path d="M15 2v6"/><path d="M6 8h12v4a6 6 0 0 1-12 0z"/><path d="M12 18v4"/>'),
+  cpu: _svg('<rect x="5" y="5" width="14" height="14" rx="2"/><rect x="9" y="9" width="6" height="6" rx="1"/><path d="M9 2v3"/><path d="M15 2v3"/><path d="M9 19v3"/><path d="M15 19v3"/><path d="M2 9h3"/><path d="M2 15h3"/><path d="M19 9h3"/><path d="M19 15h3"/>'),
+  users: _svg('<path d="M17 21v-2a4 4 0 0 0-4-4H5a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M23 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>'),
+  list: _svg('<path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/>'),
+  bookX: _svg('<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>'),
+  check: _svg('<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'),
+  star: _svg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'),
+};
+
+/* 批改中提示默认隐藏（提交批改时由脚本显示） */
+$("grading-box").style.display = "none";
+
 async function api(url, options = {}) {
   const opts = Object.assign({}, options);
   opts.headers = Object.assign(
@@ -58,13 +77,24 @@ async function api(url, options = {}) {
 /* ---------- 登录态 & 导航 ---------- */
 const user = JSON.parse(localStorage.getItem("user") || "null");
 if (!user) location.href = "/";
-$("username-label").textContent = "你好，" + user.username;
+$("username-label").textContent = user.username;
+$("username-label").title = user.username;
+if ($("user-avatar")) $("user-avatar").textContent = String(user.username || "U").charAt(0).toUpperCase();
 $("role-tag").textContent = user.role === "admin" ? "管理员" : "学生";
 $("role-tag").className = "role-tag " + (user.role === "admin" ? "admin" : "");
 if (user.role === "admin") {
   $("nav-knowledge").style.display = "";
   $("nav-dashboard").style.display = "";
+  if ($("nav-admin-label")) $("nav-admin-label").style.display = "";
 }
+
+/* 顶栏标题随当前视图联动 */
+const VIEW_META = {
+  grade: ["作业批改", "上传作业图片，AI 结合知识库逐题批改"],
+  mistakes: ["我的错题本", "自动收录错题，支持重练与同类新题巩固"],
+  knowledge: ["知识库管理", "上传与管理教材资料，配置 RAG 检索范围"],
+  dashboard: ["数据看板", "平台使用情况与学情数据总览"],
+};
 
 document.querySelectorAll(".nav button").forEach((btn) => {
   btn.onclick = () => {
@@ -72,6 +102,12 @@ document.querySelectorAll(".nav button").forEach((btn) => {
     document.querySelectorAll(".view").forEach((v) => v.classList.remove("active"));
     btn.classList.add("active");
     $("view-" + btn.dataset.view).classList.add("active");
+    const meta = VIEW_META[btn.dataset.view];
+    if (meta && $("topbar-title")) {
+      $("topbar-title").textContent = meta[0];
+      $("topbar-sub").textContent = meta[1];
+    }
+    window.scrollTo({ top: 0, behavior: "smooth" });
     if (btn.dataset.view === "mistakes") loadMistakes();
     if (btn.dataset.view === "knowledge") loadKnowledge();
     if (btn.dataset.view === "dashboard") loadDashboard();
@@ -479,7 +515,10 @@ function renderResult(data) {
 
   $("result-area").innerHTML = `
     <div class="card">
-      <div class="card-title">🎯 批改结果</div>
+      <div class="card-title">
+        <span class="t-ic coral">${ICON.target}</span>
+        <div class="t-text">批改结果<small class="sub">AI 逐题判定对错、定位错因并给出参考答案与解析</small></div>
+      </div>
       <div class="score-hero">
         ${scoreHtml}
         <div><strong style="font-size:15px;">AI 总评：</strong>${escapeHtml(r.overall_comment || "")}</div>
@@ -529,7 +568,7 @@ async function loadRecords(page = recordPage) {
 }
 
 async function openRecordDetail(id) {
-  showModal("📋 批改详情", '<p style="color:var(--text-3);padding:8px 0;">加载中…</p>');
+  showModal("批改详情", '<p style="color:var(--text-3);padding:8px 0;">加载中…</p>');
   try {
     const r = await api(`/api/records/${id}`);
     const res = r.result || {};
@@ -568,9 +607,9 @@ async function openRecordDetail(id) {
       ${r.question_text ? `<div class="practice-question"><strong>提交内容：</strong><br>${escapeHtml(r.question_text)}</div>` : ""}
       ${questions || '<p style="color:var(--text-3);padding:8px 0;">该记录暂无逐题解析</p>'}
       ${r.image_url ? `<img class="preview-img" src="${escapeHtml(imgUrl(r.image_url))}" alt="作业原图">` : ""}`;
-    showModal("📋 批改详情", html);
+    showModal("批改详情", html);
   } catch (e) {
-    showModal("📋 批改详情", `<p style="color:var(--danger);padding:8px 0;">${escapeHtml(e.message)}</p>`);
+    showModal("批改详情", `<p style="color:var(--danger);padding:8px 0;">${escapeHtml(e.message)}</p>`);
     toast(e.message, "error");
   }
 }
@@ -668,11 +707,11 @@ async function loadKnowledge() {
     const stats = await api("/api/knowledge/stats");
     $("folder-path").textContent = "📂 " + stats.folder;
     $("kb-stats").innerHTML = `
-      <div class="stat-card"><div class="num">${stats.doc_count}</div><div class="lbl">入库资料数</div></div>
-      <div class="stat-card"><div class="num">${stats.chunk_count}</div><div class="lbl">知识切片数（向量）</div></div>
-      <div class="stat-card"><div class="num">${stats.llm.configured ? "✅" : "⚠️"}</div>
+      <div class="stat-card tone-blue"><span class="stat-ico">${ICON.database}</span><div class="num">${stats.doc_count}</div><div class="lbl">入库资料数</div></div>
+      <div class="stat-card tone-violet"><span class="stat-ico">${ICON.layers}</span><div class="num">${stats.chunk_count}</div><div class="lbl">知识切片数（向量）</div></div>
+      <div class="stat-card tone-green"><span class="stat-ico">${ICON.plug}</span><div class="num">${stats.llm.configured ? "✅" : "⚠️"}</div>
         <div class="lbl">DeepSeek ${stats.llm.configured ? "已配置" : "未配置 Key"}</div></div>
-      <div class="stat-card"><div class="num" style="font-size:15px;">${escapeHtml(stats.llm.model || "-")}</div><div class="lbl">当前模型</div></div>`;
+      <div class="stat-card tone-amber"><span class="stat-ico">${ICON.cpu}</span><div class="num is-text">${escapeHtml(stats.llm.model || "-")}</div><div class="lbl">当前模型</div></div>`;
     renderDocs(stats.docs || []);
     loadDocPicker("c-docs");
     loadDocPicker("k-docs");
@@ -694,7 +733,7 @@ function renderDocs(docs) {
   $("doc-list").innerHTML = docs.map((d) => `
     <div class="doc-row">
       <div class="doc-info">
-        <div class="doc-name">📄 ${escapeHtml(d.filename)}
+        <div class="doc-name"><span class="doc-ic">${ICON.file}</span>${escapeHtml(d.filename)}
           <span class="source-tag ${d.source === "folder" ? "folder" : ""}">
             ${d.source === "folder" ? "文件夹" : "上传"}</span>
         </div>
@@ -959,7 +998,7 @@ async function startQuiz() {
     textbook_version: fsel.textbook,
     mastered: $("f-mastered").value,
   };
-  $("quiz-title").textContent = "🎲 随机抽题";
+  $("quiz-title").textContent = "随机抽题";
   $("quiz-body").innerHTML = '<div class="empty"><span class="ico">⏳</span>正在随机抽题…</div>';
   $("quiz-mask").classList.add("show");
   try {
@@ -982,7 +1021,7 @@ function renderQuizQuestion() {
   const s = quizState;
   if (!s) return;
   const m = s.items[s.index];
-  $("quiz-title").textContent = `🎲 随机抽题（第 ${s.index + 1} / ${s.items.length} 道）`;
+  $("quiz-title").textContent = `随机抽题 · 第 ${s.index + 1} / ${s.items.length} 题`;
   $("quiz-body").innerHTML = `
     <div class="quiz-meta">
       <span class="kp-tag">${escapeHtml(m.subject || "综合")}</span>
@@ -1060,7 +1099,7 @@ function nextQuiz() {
 function renderQuizSummary() {
   const s = quizState;
   if (!s) return;
-  $("quiz-title").textContent = "🎲 抽题结果";
+  $("quiz-title").textContent = "抽题结果";
   $("quiz-body").innerHTML = `
     <div class="quiz-summary">
       <div class="stat-card"><div class="num">${s.items.length}</div><div class="lbl">本次抽题</div></div>
@@ -1097,7 +1136,7 @@ function closeAiQuestion() {
 }
 
 function _aiqLoading() {
-  $("aiq-title").textContent = "🤖 AI 同类新题";
+  $("aiq-title").textContent = "AI 同类新题";
   $("aiq-body").innerHTML =
     '<div class="empty"><span class="ico">⏳</span>AI 正在生成同类型新题…</div>';
   $("aiq-mask").classList.add("show");
@@ -1174,7 +1213,7 @@ async function openAiQuestionFromResult(index) {
 function renderAiQuestion() {
   const a = aiQuestion;
   if (!a) return;
-  $("aiq-title").textContent = "🤖 AI 同类新题";
+  $("aiq-title").textContent = "AI 同类新题";
   $("aiq-body").innerHTML = `
     <p class="quiz-tip">根据${a.mistakeId ? "你的错题" : "本道题"}「${escapeHtml(a.sourceQuestion)}」生成，考查同一知识点：</p>
     <div class="quiz-meta">
@@ -1291,33 +1330,33 @@ function renderLineBarChart(el, items, countKey, labelKey) {
     };
   });
   const bars = pts.map((p) =>
-    `<rect x="${p.x - barW / 2}" y="${p.y}" width="${barW}" height="${H - padB - p.y}" rx="4" fill="url(#barGrad)"/>`
+    `<rect x="${p.x - barW / 2}" y="${p.y}" width="${barW}" height="${H - padB - p.y}" rx="6" fill="url(#barGrad)"/>`
   ).join("");
   const lineD = _smoothPath(pts);
   const areaD = lineD + ` L ${pts[pts.length - 1].x} ${H - padB} L ${pts[0].x} ${H - padB} Z`;
   const dots = pts.map((p) =>
-    `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#fff" stroke="#4f6ef7" stroke-width="2.5"><title>${escapeHtml(String(p.label ?? ""))}：${p.v}</title></circle>`
+    `<circle cx="${p.x}" cy="${p.y}" r="4.5" fill="#fff" stroke="#4a5be6" stroke-width="2.5"><title>${escapeHtml(String(p.label ?? ""))}：${p.v}</title></circle>`
   ).join("");
   const labels = pts.map((p) =>
-    `<text x="${p.x}" y="${H - padB + 22}" text-anchor="middle" font-size="12" fill="#6b7280">${escapeHtml(String(p.label ?? "-"))}</text>`
+    `<text x="${p.x}" y="${H - padB + 22}" text-anchor="middle" font-size="12" fill="#667085">${escapeHtml(String(p.label ?? "-"))}</text>`
   ).join("");
   el.innerHTML = `
     <svg class="chart-svg" viewBox="0 0 ${W} ${H}" preserveAspectRatio="xMidYMid meet" role="img" aria-label="近 7 天批改量柱状折线图">
       <defs>
         <linearGradient id="barGrad" x1="0" y1="0" x2="0" y2="1">
-          <stop offset="0%" stop-color="#6a8bff"/>
-          <stop offset="100%" stop-color="#c7d2fe"/>
+          <stop offset="0%" stop-color="#6d7dff"/>
+          <stop offset="100%" stop-color="#dfe3ff"/>
         </linearGradient>
       </defs>
       ${bars}
-      <path d="${areaD}" fill="#4f6ef7" opacity="0.08"/>
-      <path d="${lineD}" fill="none" stroke="#4f6ef7" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="${areaD}" fill="#4a5be6" opacity="0.07"/>
+      <path d="${lineD}" fill="none" stroke="#4a5be6" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/>
       ${dots}
       ${labels}
     </svg>`;
 }
 
-const PIE_COLORS = ["#4f6ef7", "#36b37e", "#f5a524", "#f76d6d", "#9b6df7", "#14b8a6", "#f97316", "#64748b"];
+const PIE_COLORS = ["#4a5be6", "#12a66a", "#ff8a4c", "#7c5cff", "#f5b942", "#2bb3c0", "#e5646c", "#94a3b8"];
 
 function renderPieChart(el, items, labelKey, valueKey) {
   if (!items || !items.length) {
@@ -1352,12 +1391,12 @@ async function loadDashboard() {
   try {
     const d = await api("/api/stats/dashboard");
     $("dash-cards").innerHTML = `
-      <div class="stat-card"><div class="num">${d.user_count}</div><div class="lbl">注册用户</div></div>
-      <div class="stat-card"><div class="num">${d.record_count}</div><div class="lbl">批改记录</div></div>
-      <div class="stat-card"><div class="num">${d.mistake_count}</div><div class="lbl">错题总数</div></div>
-      <div class="stat-card"><div class="num">${d.mastery_rate}%</div><div class="lbl">掌握率</div></div>
-      <div class="stat-card"><div class="num">${d.avg_score ?? "-"}</div><div class="lbl">平均得分</div></div>
-      <div class="stat-card"><div class="num">${d.knowledge_doc_count}</div><div class="lbl">知识库资料</div></div>`;
+      <div class="stat-card tone-blue"><span class="stat-ico">${ICON.users}</span><div class="num">${d.user_count}</div><div class="lbl">注册用户</div></div>
+      <div class="stat-card tone-violet"><span class="stat-ico">${ICON.list}</span><div class="num">${d.record_count}</div><div class="lbl">批改记录</div></div>
+      <div class="stat-card tone-coral"><span class="stat-ico">${ICON.bookX}</span><div class="num">${d.mistake_count}</div><div class="lbl">错题总数</div></div>
+      <div class="stat-card tone-green"><span class="stat-ico">${ICON.check}</span><div class="num">${d.mastery_rate}%</div><div class="lbl">掌握率</div></div>
+      <div class="stat-card tone-amber"><span class="stat-ico">${ICON.star}</span><div class="num">${d.avg_score ?? "-"}</div><div class="lbl">平均得分</div></div>
+      <div class="stat-card tone-teal"><span class="stat-ico">${ICON.database}</span><div class="num">${d.knowledge_doc_count}</div><div class="lbl">知识库资料</div></div>`;
     renderLineBarChart($("dash-recent"), d.recent_7d, "count", "date");
     renderPieChart($("dash-record-subjects"), d.record_subjects, "subject", "count");
     renderPieChart($("dash-mistake-subjects"), d.mistake_subjects, "subject", "count");

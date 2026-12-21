@@ -6,283 +6,412 @@
   <title>AI 智能作业批改平台</title>
   <link rel="stylesheet" href="/static/css/style.css">
 </head>
-<body>
-  <header class="topbar">
-    <div class="brand"><span class="logo">📘</span>AI 作业批改平台</div>
+<body class="app-body">
+<div class="app-shell">
+
+  <!-- ================= 侧边栏 ================= -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-logo">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M22 10 12 5 2 10l10 5 10-5z"/><path d="M6 12v5c0 1.66 2.69 3 6 3s6-1.34 6-3v-5"/><path d="M22 10v6"/></svg>
+      </div>
+      <div class="brand-text">
+        <span class="brand-name">智批 AI</span>
+        <span class="brand-sub">SMART HOMEWORK</span>
+      </div>
+    </div>
+
     <nav class="nav">
-      <button data-view="grade" class="active">✍️ 作业批改</button>
-      <button data-view="mistakes">📕 我的错题本</button>
-      <button data-view="knowledge" id="nav-knowledge" style="display:none;">📚 知识库管理</button>
-      <button data-view="dashboard" id="nav-dashboard" style="display:none;">📊 数据看板</button>
+      <div class="nav-label">教学工作台</div>
+      <button data-view="grade" class="active">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+        <span>作业批改</span>
+      </button>
+      <button data-view="mistakes">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+        <span>我的错题本</span>
+      </button>
+
+      <div class="nav-label" id="nav-admin-label" style="display:none;">管理中心</div>
+      <button data-view="knowledge" id="nav-knowledge" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><ellipse cx="12" cy="5" rx="9" ry="3"/><path d="M3 5v14c0 1.66 4 3 9 3s9-1.34 9-3V5"/><path d="M3 12c0 1.66 4 3 9 3s9-1.34 9-3"/></svg>
+        <span>知识库管理</span>
+      </button>
+      <button data-view="dashboard" id="nav-dashboard" style="display:none;">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M8 17v-5"/><path d="M13 17V8"/><path d="M18 17v-8"/></svg>
+        <span>数据看板</span>
+      </button>
     </nav>
-    <div class="user-box">
-      <span id="username-label"></span>
-      <span id="role-tag" class="role-tag">学生</span>
-      <button class="btn btn-ghost" id="logout-btn" style="padding:6px 14px;">退出</button>
+
+    <div class="sidebar-foot">
+      <div class="user-card">
+        <div class="avatar" id="user-avatar">U</div>
+        <div class="user-meta">
+          <span id="username-label"></span>
+          <span id="role-tag" class="role-tag">学生</span>
+        </div>
+        <button class="logout-btn" id="logout-btn" title="退出登录" aria-label="退出登录">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><polyline points="16 17 21 12 16 7"/><line x1="21" y1="12" x2="9" y2="12"/></svg>
+        </button>
+      </div>
     </div>
-  </header>
+  </aside>
 
-  <main class="container">
-
-    <!-- T-E10 ③：字典接口降级的一次性显著提示 -->
-    <div class="dict-banner" id="dict-banner" style="display:none;"></div>
-
-    <!-- ============ 作业批改 ============ -->
-    <section class="view active" id="view-grade">
-      <div class="card">
-        <div class="card-title">① 上传作业图片 <span class="sub">支持 JPG / PNG，点击或拖拽上传</span></div>
-        <div class="uploader" id="uploader">
-          <div class="ico">📤</div>
-          <div><strong>点击选择</strong> 或将作业图片拖拽到此处</div>
-          <div class="hint">清晰印刷/工整手写识别效果最佳，识别结果可手动修改</div>
-          <img id="image-preview" class="preview-img" style="display:none;" alt="作业预览">
-        </div>
-        <input type="file" id="image-input" accept="image/*" hidden>
-        <div class="ocr-note" id="ocr-note"></div>
+  <!-- ================= 主区域 ================= -->
+  <div class="main">
+    <header class="topbar">
+      <div class="topbar-left">
+        <h1 class="topbar-title" id="topbar-title">作业批改</h1>
+        <p class="topbar-sub" id="topbar-sub">上传作业图片，AI 结合知识库逐题批改</p>
       </div>
-
-      <div class="card">
-        <div class="card-title">② 确认题目内容 <span class="sub">OCR 识别结果可直接编辑，也可手动录入题目</span></div>
-        <div class="row" id="grade-cascade">
-          <div class="form-item">
-            <label>地区</label>
-            <select id="c-region"></select>
-          </div>
-          <div class="form-item">
-            <label>学段</label>
-            <select id="c-stage"></select>
-          </div>
-          <div class="form-item">
-            <label>学科</label>
-            <select id="c-subject"></select>
-          </div>
-          <div class="form-item">
-            <label>教材版本</label>
-            <select id="c-textbook"></select>
-          </div>
-          <div class="form-item">
-            <label>年级</label>
-            <select id="c-grade"></select>
-          </div>
-        </div>
-        <div class="ocr-note" id="dict-note"></div>
-        <div class="form-item">
-          <label>限定检索资料（可选，仅从勾选的教材/资料中检索；不选则按上方学段 / 教材版本检索全部资料）</label>
-          <div class="doc-picker" id="c-docs"></div>
-        </div>
-        <div class="form-item">
-          <label>题目与作答内容（识别文本，可修改）</label>
-          <textarea id="question-text" rows="7"
-            placeholder="上传图片后这里会自动填入识别文字；也可以直接把题目和你的作答粘贴到这里，例如：&#10;1. 25×4=90（  ）&#10;2. 一个长方形长8cm宽5cm，面积是多少？我算的是35平方厘米。"></textarea>
-        </div>
-        <button class="btn btn-primary" id="grade-btn">🤖 提交 AI 智能批改</button>
+      <div class="topbar-right">
+        <span class="status-pill"><i></i>本地服务运行中</span>
       </div>
+    </header>
 
-      <div class="loading-box" id="grading-box">
-        <div class="spinner"></div>
-        <div>AI 正在检索知识库并逐题批改，请稍候…</div>
-      </div>
+    <main class="container">
 
-      <div id="result-area"></div>
+      <!-- 字典接口降级的一次性显著提示 -->
+      <div class="dict-banner" id="dict-banner" style="display:none;"></div>
 
-      <div class="card">
-        <div class="card-title">📋 批改记录 <span class="sub" id="record-count-tip"></span></div>
-        <div id="record-list"></div>
-        <div class="pager" id="record-pager"></div>
-      </div>
-    </section>
+      <!-- ============ 作业批改 ============ -->
+      <section class="view active" id="view-grade">
 
-    <!-- ============ 错题本 ============ -->
-    <section class="view" id="view-mistakes">
-      <div class="card">
-        <div class="card-title">📕 我的错题本 <span class="sub">批改后自动收录，仅本人可见</span></div>
-        <div class="filter-bar">
-          <div class="form-item">
-            <label>学段</label>
-            <select id="f-stage"></select>
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic coral">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m8 16 4-4 4 4"/></svg>
+            </span>
+            <div class="t-text">上传作业图片<small class="sub">支持 JPG / PNG / WEBP / BMP，点击或拖拽上传，单张不超过 10MB</small></div>
           </div>
-          <div class="form-item">
-            <label>学科</label>
-            <select id="f-subject"></select>
+          <div class="uploader" id="uploader">
+            <div class="ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m8 16 4-4 4 4"/></svg>
+            </div>
+            <div><strong>点击选择</strong> 或将作业图片拖拽到此处</div>
+            <div class="hint">清晰印刷 / 工整手写识别效果最佳，识别结果可手动修改</div>
+            <img id="image-preview" class="preview-img" style="display:none;" alt="作业预览">
           </div>
-          <div class="form-item">
-            <label>教材版本</label>
-            <select id="f-textbook"></select>
-          </div>
-          <div class="form-item">
-            <label>年级</label>
-            <select id="f-grade"></select>
-          </div>
-          <div class="form-item">
-            <label>掌握状态</label>
-            <select id="f-mastered">
-              <option value="">全部</option>
-              <option value="0">未掌握</option>
-              <option value="1">已掌握</option>
-            </select>
-          </div>
-          <div class="form-item" style="flex:2;min-width:180px;">
-            <label>关键词（题目 / 知识点）</label>
-            <input id="f-keyword" placeholder="输入关键词筛选">
-          </div>
-          <button class="btn btn-primary" id="filter-btn">筛选</button>
-          <div class="form-item">
-            <label>抽题数量</label>
-            <select id="quiz-count">
-              <option value="3">3 道</option>
-              <option value="5" selected>5 道</option>
-              <option value="10">10 道</option>
-            </select>
-          </div>
-          <button class="btn" id="quiz-btn" title="从当前筛选的错题中随机抽题">🎲 随机抽题</button>
+          <input type="file" id="image-input" accept="image/*" hidden>
+          <div class="ocr-note" id="ocr-note"></div>
         </div>
-        <div id="mistake-list"></div>
-        <div class="pager" id="mistake-pager"></div>
-      </div>
-    </section>
 
-    <!-- ============ 知识库管理（管理员） ============ -->
-    <section class="view" id="view-knowledge">
-      <div class="stat-grid" id="kb-stats"></div>
-
-      <div class="card">
-        <div class="card-title">📁 知识库文件夹 <span class="sub">把电子版教材、习题答案等文件直接放入该文件夹</span></div>
-        <div class="folder-path" id="folder-path"></div>
-        <button class="btn btn-primary" id="scan-btn">🔄 扫描文件夹并入库</button>
-        <span class="sub" style="color:var(--text-3);margin-left:10px;">支持 txt / md / pdf / docx，新文件自动切片 + 向量化</span>
-      </div>
-
-      <div class="card">
-        <div class="card-title">📤 上传资料文件</div>
-        <div class="uploader" id="kb-uploader">
-          <div class="ico">📚</div>
-          <div><strong>点击选择</strong> 或拖拽电子教材 / 习题资料到此处（可多选）</div>
-          <div class="hint">上传后自动解析、切片、向量化，立即参与 AI 批改检索</div>
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20h9"/><path d="M16.5 3.5a2.12 2.12 0 0 1 3 3L7 19l-4 1 1-4Z"/></svg>
+            </span>
+            <div class="t-text">确认题目内容<small class="sub">OCR 识别结果可直接编辑，也可手动录入题目与作答</small></div>
+          </div>
+          <div class="row" id="grade-cascade">
+            <div class="form-item">
+              <label for="c-region">地区</label>
+              <select id="c-region"></select>
+            </div>
+            <div class="form-item">
+              <label for="c-stage">学段</label>
+              <select id="c-stage"></select>
+            </div>
+            <div class="form-item">
+              <label for="c-subject">学科</label>
+              <select id="c-subject"></select>
+            </div>
+            <div class="form-item">
+              <label for="c-textbook">教材版本</label>
+              <select id="c-textbook"></select>
+            </div>
+            <div class="form-item">
+              <label for="c-grade">年级</label>
+              <select id="c-grade"></select>
+            </div>
+          </div>
+          <div class="ocr-note" id="dict-note"></div>
+          <div class="form-item">
+            <label>限定检索资料（可选，仅从勾选的教材/资料中检索；不选则按上方学段 / 教材版本检索全部资料）</label>
+            <div class="doc-picker" id="c-docs"></div>
+          </div>
+          <div class="form-item">
+            <label for="question-text">题目与作答内容（识别文本，可修改）</label>
+            <textarea id="question-text" rows="7"
+              placeholder="上传图片后这里会自动填入识别文字；也可以直接把题目和你的作答粘贴到这里，例如：&#10;1. 25×4=90（  ）&#10;2. 一个长方形长8cm宽5cm，面积是多少？我算的是35平方厘米。"></textarea>
+          </div>
+          <button class="btn btn-primary" id="grade-btn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z"/><path d="M19 15l.9 2.1L22 18l-2.1.9L19 21l-.9-2.1L16 18l2.1-.9L19 15z"/></svg>
+            <span>提交 AI 智能批改</span>
+          </button>
         </div>
-        <input type="file" id="kb-file-input" multiple accept=".txt,.md,.pdf,.docx" hidden>
-        <div id="kb-upload-result"></div>
-      </div>
 
-      <div class="card">
-        <div class="card-title">🔍 RAG 检索测试 <span class="sub">输入题目，预览知识库召回的参考资料</span></div>
-        <div class="uploader compact" id="search-uploader">
-          <div class="ico">📤</div>
-          <div><strong>点击选择</strong> 或将题目图片拖拽到此处，OCR 识别后自动填入检索内容</div>
+        <div class="loading-box" id="grading-box">
+          <div class="spinner"></div>
+          <div>AI 正在检索知识库并逐题批改，请稍候…</div>
         </div>
-        <input type="file" id="search-image-input" accept="image/*" hidden>
-        <div class="ocr-note" id="search-ocr-note"></div>
+
+        <div id="result-area"></div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic violet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13"/><path d="M8 12h13"/><path d="M8 18h13"/><path d="M3 6h.01"/><path d="M3 12h.01"/><path d="M3 18h.01"/></svg>
+            </span>
+            <div class="t-text">批改记录<small class="sub" id="record-count-tip"></small></div>
+          </div>
+          <div id="record-list"></div>
+          <div class="pager" id="record-pager"></div>
+        </div>
+      </section>
+
+      <!-- ============ 错题本 ============ -->
+      <section class="view" id="view-mistakes">
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic green">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/></svg>
+            </span>
+            <div class="t-text">我的错题本<small class="sub">批改后自动收录，仅本人可见；支持按学段 / 学科 / 年级筛选与随机抽题</small></div>
+          </div>
+          <div class="filter-bar">
+            <div class="filter-grid">
+              <div class="form-item">
+                <label for="f-stage">学段</label>
+                <select id="f-stage"></select>
+              </div>
+              <div class="form-item">
+                <label for="f-subject">学科</label>
+                <select id="f-subject"></select>
+              </div>
+              <div class="form-item">
+                <label for="f-textbook">教材版本</label>
+                <select id="f-textbook"></select>
+              </div>
+              <div class="form-item">
+                <label for="f-grade">年级</label>
+                <select id="f-grade"></select>
+              </div>
+              <div class="form-item">
+                <label for="f-mastered">掌握状态</label>
+                <select id="f-mastered">
+                  <option value="">全部</option>
+                  <option value="0">未掌握</option>
+                  <option value="1">已掌握</option>
+                </select>
+              </div>
+              <div class="form-item">
+                <label for="f-keyword">关键词（题目 / 知识点）</label>
+                <input id="f-keyword" placeholder="输入关键词筛选">
+              </div>
+            </div>
+            <div class="filter-actions">
+              <div class="filter-left">
+                <button class="btn btn-primary" id="filter-btn">
+                  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="22 3 2 3 10 12.46 10 19 14 21 14 12.46 22 3"/></svg>
+                  筛选
+                </button>
+                <span class="filter-hint">按上方条件筛选当前错题列表</span>
+              </div>
+              <div class="quiz-box">
+                <label for="quiz-count">抽题数量</label>
+                <select id="quiz-count">
+                  <option value="3">3 道</option>
+                  <option value="5" selected>5 道</option>
+                  <option value="10">10 道</option>
+                </select>
+                <button class="btn" id="quiz-btn" title="从当前筛选的错题中随机抽题">🎲 随机抽题</button>
+              </div>
+            </div>
+          </div>
+          <div id="mistake-list"></div>
+          <div class="pager" id="mistake-pager"></div>
+        </div>
+      </section>
+
+      <!-- ============ 知识库管理（管理员） ============ -->
+      <section class="view" id="view-knowledge">
+        <div class="stat-grid" id="kb-stats"></div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic amber">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"/></svg>
+            </span>
+            <div class="t-text">知识库文件夹<small class="sub">把电子版教材、习题答案等文件直接放入该文件夹，扫描后自动解析入库</small></div>
+          </div>
+          <div class="folder-path" id="folder-path"></div>
+          <button class="btn btn-primary" id="scan-btn">🔄 扫描文件夹并入库</button>
+          <span class="sub" style="color:var(--text-3);margin-left:10px;font-size:12.5px;">支持 txt / md / pdf / docx，新文件自动切片 + 向量化</span>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m8 16 4-4 4 4"/></svg>
+            </span>
+            <div class="t-text">上传资料文件<small class="sub">支持一次选择多个文件，上传后立即参与 AI 批改检索</small></div>
+          </div>
+          <div class="uploader" id="kb-uploader">
+            <div class="ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
+            </div>
+            <div><strong>点击选择</strong> 或拖拽电子教材 / 习题资料到此处（可多选）</div>
+            <div class="hint">上传后自动解析、切片、向量化，立即参与 AI 批改检索</div>
+          </div>
+          <input type="file" id="kb-file-input" multiple accept=".txt,.md,.pdf,.docx" hidden>
+          <div id="kb-upload-result"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic violet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg>
+            </span>
+            <div class="t-text">RAG 检索测试<small class="sub">输入题目，预览知识库召回的参考资料与相似度</small></div>
+          </div>
+          <div class="uploader compact" id="search-uploader">
+            <div class="ico">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4 14.9A7 7 0 1 1 15.7 8h1.8a4.5 4.5 0 0 1 2.5 8.2"/><path d="M12 12v9"/><path d="m8 16 4-4 4 4"/></svg>
+            </div>
+            <div><strong>点击选择</strong> 或将题目图片拖拽到此处，OCR 识别后自动填入检索内容</div>
+          </div>
+          <input type="file" id="search-image-input" accept="image/*" hidden>
+          <div class="ocr-note" id="search-ocr-note"></div>
+          <div class="row">
+            <div class="form-item" style="flex:3;">
+              <input id="search-query" placeholder="例如：长方形面积怎么计算？">
+            </div>
+            <div class="form-item" style="flex:0;">
+              <button class="btn btn-primary" id="search-btn" style="width:100%;">检索</button>
+            </div>
+          </div>
+          <div class="row" style="margin-top:8px;">
+            <div class="form-item">
+              <label>学段</label>
+              <select id="k-stage-filter"></select>
+            </div>
+            <div class="form-item">
+              <label>教材版本</label>
+              <select id="k-textbook-filter"></select>
+            </div>
+          </div>
+          <div class="form-item" style="margin-top:8px;">
+            <label>限定检索资料（可选，仅从勾选的教材/资料中检索）</label>
+            <div class="doc-picker" id="k-docs"></div>
+          </div>
+          <div id="search-result"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic teal">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="3" width="7" height="7" rx="1.6"/><rect x="14" y="14" width="7" height="7" rx="1.6"/><rect x="3" y="14" width="7" height="7" rx="1.6"/></svg>
+            </span>
+            <div class="t-text">已入库资料<small class="sub" id="doc-count-tip"></small></div>
+          </div>
+          <div id="doc-list"></div>
+        </div>
+
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><line x1="4" y1="21" x2="4" y2="14"/><line x1="4" y1="10" x2="4" y2="3"/><line x1="12" y1="21" x2="12" y2="12"/><line x1="12" y1="8" x2="12" y2="3"/><line x1="20" y1="21" x2="20" y2="16"/><line x1="20" y1="12" x2="20" y2="3"/><line x1="1" y1="14" x2="7" y2="14"/><line x1="9" y1="8" x2="15" y2="8"/><line x1="17" y1="16" x2="23" y2="16"/></svg>
+            </span>
+            <div class="t-text">DeepSeek 模型设置<small class="sub">保存后立即生效，无需重启服务；API Key 留空表示不修改</small></div>
+          </div>
+          <div class="row">
+            <div class="form-item" style="flex:2;">
+              <label>API Key</label>
+              <input id="set-apikey" type="password" placeholder="sk-...（留空表示不修改）">
+            </div>
+            <div class="form-item">
+              <label>模型</label>
+              <input id="set-model" placeholder="deepseek-chat">
+            </div>
+          </div>
+          <div class="form-item">
+            <label>接口地址（OpenAI 兼容）</label>
+            <input id="set-baseurl" placeholder="https://api.deepseek.com">
+          </div>
+          <button class="btn btn-primary" id="save-settings-btn">保存设置</button>
+        </div>
+      </section>
+
+      <!-- ============ 数据看板（管理员） ============ -->
+      <section class="view" id="view-dashboard">
+        <div class="stat-grid" id="dash-cards"></div>
+        <div class="card">
+          <div class="card-title">
+            <span class="t-ic blue">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="m19 9-5 5-4-4-3 3"/></svg>
+            </span>
+            <div class="t-text">近 7 天批改量</div>
+          </div>
+          <div id="dash-recent" class="bar-chart"></div>
+        </div>
         <div class="row">
-          <div class="form-item" style="flex:3;">
-            <input id="search-query" placeholder="例如：长方形面积怎么计算？">
+          <div class="card half">
+            <div class="card-title">
+              <span class="t-ic violet">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+              </span>
+              <div class="t-text">批改学科分布</div>
+            </div>
+            <div id="dash-record-subjects" class="bar-chart"></div>
           </div>
-          <div class="form-item" style="flex:0;">
-            <button class="btn btn-primary" id="search-btn" style="width:100%;">检索</button>
-          </div>
-        </div>
-        <div class="row" style="margin-top:8px;">
-          <div class="form-item">
-            <label>学段</label>
-            <select id="k-stage-filter"></select>
-          </div>
-          <div class="form-item">
-            <label>教材版本</label>
-            <select id="k-textbook-filter"></select>
-          </div>
-        </div>
-        <div class="form-item" style="margin-top:8px;">
-          <label>限定检索资料（可选，仅从勾选的教材/资料中检索）</label>
-          <div class="doc-picker" id="k-docs"></div>
-        </div>
-        <div id="search-result"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">🗂️ 已入库资料 <span class="sub" id="doc-count-tip"></span></div>
-        <div id="doc-list"></div>
-      </div>
-
-      <div class="card">
-        <div class="card-title">⚙️ DeepSeek 模型设置</div>
-        <div class="row">
-          <div class="form-item" style="flex:2;">
-            <label>API Key</label>
-            <input id="set-apikey" type="password" placeholder="sk-...（留空表示不修改）">
-          </div>
-          <div class="form-item">
-            <label>模型</label>
-            <input id="set-model" placeholder="deepseek-chat">
+          <div class="card half">
+            <div class="card-title">
+              <span class="t-ic coral">
+                <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M21.21 15.89A10 10 0 1 1 8 2.83"/><path d="M22 12A10 10 0 0 0 12 2v10z"/></svg>
+              </span>
+              <div class="t-text">错题学科分布</div>
+            </div>
+            <div id="dash-mistake-subjects" class="bar-chart"></div>
           </div>
         </div>
-        <div class="form-item">
-          <label>接口地址（OpenAI 兼容）</label>
-          <input id="set-baseurl" placeholder="https://api.deepseek.com">
-        </div>
-        <button class="btn btn-primary" id="save-settings-btn">保存设置</button>
-      </div>
-    </section>
-
-    <!-- ============ 数据看板（管理员） ============ -->
-    <section class="view" id="view-dashboard">
-      <div class="stat-grid" id="dash-cards"></div>
-      <div class="card">
-        <div class="card-title">📈 近 7 天批改量</div>
-        <div id="dash-recent" class="bar-chart"></div>
-      </div>
-      <div class="row">
-        <div class="card half">
-          <div class="card-title">📚 批改学科分布</div>
-          <div id="dash-record-subjects" class="bar-chart"></div>
-        </div>
-        <div class="card half">
-          <div class="card-title">📕 错题学科分布</div>
-          <div id="dash-mistake-subjects" class="bar-chart"></div>
-        </div>
-      </div>
-    </section>
-  </main>
-
-  <div id="toast"></div>
-
-  <div class="modal-mask" id="modal-mask">
-    <div class="modal">
-      <div class="modal-head">
-        <strong id="modal-title">原图预览</strong>
-        <button class="modal-close" id="modal-close">×</button>
-      </div>
-      <div id="modal-body"></div>
-    </div>
+      </section>
+    </main>
   </div>
+</div>
 
-  <div class="modal-mask" id="practice-mask">
-    <div class="modal">
-      <div class="modal-head">
-        <strong id="practice-title">🔁 错题重练</strong>
-        <button class="modal-close" id="practice-close">×</button>
-      </div>
-      <div id="practice-body"></div>
+<div id="toast"></div>
+
+<div class="modal-mask" id="modal-mask">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="modal-title">原图预览</strong>
+      <button class="modal-close" id="modal-close">×</button>
     </div>
+    <div id="modal-body"></div>
   </div>
+</div>
 
-  <div class="modal-mask" id="quiz-mask">
-    <div class="modal">
-      <div class="modal-head">
-        <strong id="quiz-title">🎲 随机抽题</strong>
-        <button class="modal-close" id="quiz-close">×</button>
-      </div>
-      <div id="quiz-body"></div>
+<div class="modal-mask" id="practice-mask">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="practice-title">错题重练</strong>
+      <button class="modal-close" id="practice-close">×</button>
     </div>
+    <div id="practice-body"></div>
   </div>
+</div>
 
-  <div class="modal-mask" id="aiq-mask">
-    <div class="modal">
-      <div class="modal-head">
-        <strong id="aiq-title">🤖 AI 同类新题</strong>
-        <button class="modal-close" id="aiq-close">×</button>
-      </div>
-      <div id="aiq-body"></div>
+<div class="modal-mask" id="quiz-mask">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="quiz-title">随机抽题</strong>
+      <button class="modal-close" id="quiz-close">×</button>
     </div>
+    <div id="quiz-body"></div>
   </div>
+</div>
 
-  <script src="/static/js/app.js"></script>
+<div class="modal-mask" id="aiq-mask">
+  <div class="modal">
+    <div class="modal-head">
+      <strong id="aiq-title">AI 同类新题</strong>
+      <button class="modal-close" id="aiq-close">×</button>
+    </div>
+    <div id="aiq-body"></div>
+  </div>
+</div>
+
+<script src="/static/js/app.js"></script>
 </body>
 </html>
