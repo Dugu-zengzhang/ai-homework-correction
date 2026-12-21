@@ -604,9 +604,14 @@ input[type="checkbox"] { accent-color: var(--primary); }
   border-radius: 12px; padding: 14px 16px; margin-top: 12px; font-size: 13px;
 }
 .context-box > strong { display: inline-block; color: var(--text-2); margin-bottom: 2px; }
+.context-group { border: 1px solid var(--border); border-radius: 12px; padding: 11px 13px; margin-bottom: 11px; background: #fff; }
+.context-group:last-child { margin-bottom: 0; }
+.context-group-head { font-weight: 700; color: var(--primary); margin-bottom: 6px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.context-group-head .sub { font-size: 12px; color: var(--text-3); font-weight: 400; }
 .context-item { padding: 9px 0; border-bottom: 1px dashed var(--border); color: var(--text-2); line-height: 1.72; }
 .context-item:last-child { border-bottom: none; padding-bottom: 2px; }
 .context-src { color: var(--primary); font-weight: 700; font-size: 12px; }
+.context-content { margin-top: 3px; white-space: pre-wrap; }
 
 /* 批改记录列表 */
 .record-row {

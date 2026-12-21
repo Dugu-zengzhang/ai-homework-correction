@@ -882,6 +882,36 @@ async function uploadKbFiles(fileList) {
   }
 }
 
+function renderSearchGroups(items) {
+  const groups = new Map();
+  items.forEach((c) => {
+    const key = c.doc_id !== null && c.doc_id !== undefined ? String(c.doc_id) : (c.doc_name || "未知资料");
+    if (!groups.has(key)) groups.set(key, { name: c.doc_name || "未知资料", items: [] });
+    groups.get(key).items.push(c);
+  });
+  let html = '<div class="context-box">';
+  for (const [, g] of groups) {
+    const first = g.items[0] || {};
+    const tags = [
+      first.stage ? `<span class="kp-tag">${escapeHtml(first.stage)}</span>` : "",
+      first.textbook_version ? `<span class="kp-tag">${escapeHtml(first.textbook_version)}</span>` : "",
+    ].join("");
+    html += `<div class="context-group">
+      <div class="context-group-head">📄 《${escapeHtml(g.name)}》
+        <span class="sub">共 ${g.items.length} 段</span>${tags}
+      </div>`;
+    g.items.forEach((c) => {
+      html += `<div class="context-item">
+        <span class="context-src">[相关度 ${c.score}${c.chunk_index !== null && c.chunk_index !== undefined ? ` · 切片 ${c.chunk_index}` : ""}]</span>
+        <div class="context-content">${escapeHtml(c.content)}</div>
+      </div>`;
+    });
+    html += "</div>";
+  }
+  html += "</div>";
+  return html;
+}
+
 $("search-btn").onclick = async () => {
   const q = $("search-query").value.trim();
   if (!q) return toast("请输入要检索的题目或知识点", "error");
@@ -902,12 +932,7 @@ $("search-btn").onclick = async () => {
       $("search-result").innerHTML = '<p style="padding:8px 0;color:var(--warning);">未检索到相关资料（可尝试更换关键词，或先向知识库添加教材）</p>';
       return;
     }
-    $("search-result").innerHTML =
-      '<div class="context-box">' + items.map((c, i) =>
-        `<div class="context-item">
-          <span class="context-src">[Top ${i + 1}] 《${escapeHtml(c.doc_name)}》 相似度 ${c.score}</span><br>
-          ${escapeHtml(c.content)}
-        </div>`).join("") + "</div>";
+    $("search-result").innerHTML = renderSearchGroups(items);
   } catch (e) {
     $("search-result").innerHTML = "";
     toast(e.message, "error");

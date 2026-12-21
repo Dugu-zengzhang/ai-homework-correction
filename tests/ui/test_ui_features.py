@@ -179,6 +179,8 @@ def test_knowledge_label_editor_and_filter(ui_env, browser):
         page.click("#search-btn")
         page.wait_for_selector("#search-result .context-item", timeout=15000)
         assert page.locator("#search-result .context-item").count() >= 1
+        assert page.locator("#search-result .context-group").count() >= 1
+        assert page.locator("#search-result .context-content").count() >= 1
     finally:
         page.close()
 
