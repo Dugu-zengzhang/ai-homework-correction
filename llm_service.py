@@ -6,6 +6,8 @@
 - 结构化解析输出（对错、得分、错误原因、知识点、参考答案、解析）。
 """
 import json
+import random
+import re
 
 import requests
 
@@ -19,6 +21,9 @@ class LLMError(Exception):
 SYSTEM_PROMPT = (
     "你是一名经验丰富、耐心细致的中小学全科教师，正在批改学生的课后作业。"
     "你的讲解语言要通俗易懂，符合中小学生认知水平，多鼓励、少批评。"
+    "所有题目、选项、答案与解析一律使用学生能直接看懂的纯文本书写："
+    "分数写成 3/2，根号写成 √2，平方写成 x²，乘除写成 ×、÷；"
+    "禁止使用任何 LaTeX 或 Markdown 公式标记（不要出现美元符号、反斜杠命令、公式定界符）。"
 )
 
 GRADE_PROMPT_TEMPLATE = """请批改以下{grade}{subject}作业。{scope}
@@ -34,7 +39,8 @@ GRADE_PROMPT_TEMPLATE = """请批改以下{grade}{subject}作业。{scope}
 2. 参考资料未覆盖的题目，可依据你的学科知识判断，但要在解析中说明。
 3. 若某题只有题目、识别不到学生作答，is_correct 设为 null，并直接给出参考答案与解析。
 4. 解析要写出关键解题步骤；错题要指出错误原因和对应知识点。
-5. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
+5. 所有字段使用学生看得懂的纯文本：分数写 3/2，根号写 √2，平方写 x²，角写 ∠，乘除写 × ÷；禁止使用 LaTeX/Markdown 公式标记（如美元符号、反斜杠命令、公式定界符）。
+6. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
 {{
   "score": "本次作业总体得分（百分制，无法评分可填 null）",
   "overall_comment": "总体评语，含鼓励与改进建议，50-150字",
@@ -44,6 +50,7 @@ GRADE_PROMPT_TEMPLATE = """请批改以下{grade}{subject}作业。{scope}
       "student_answer": "学生作答，没有则填 null",
       "is_correct": true,
       "score": "该题得分，无法评分填 null",
+      "mistake_score": "错题评分（1-10 的整数）：综合题目难度、知识点重要程度、学生错误严重程度，越高越需要优先复习；答对填 null",
       "correct_answer": "参考答案",
       "error_reason": "错误原因，答对填 null",
       "knowledge_point": "对应知识点",
@@ -53,7 +60,7 @@ GRADE_PROMPT_TEMPLATE = """请批改以下{grade}{subject}作业。{scope}
 }}"""
 
 
-def _post_chat(messages: dict, timeout: int = 60):
+def _post_chat(messages: dict, timeout: int = 60, temperature: float = 0.2):
     settings = config.load_settings()
     api_key = settings.get("deepseek_api_key")
     if not api_key:
@@ -67,7 +74,7 @@ def _post_chat(messages: dict, timeout: int = 60):
     base_payload = {
         "model": settings.get("deepseek_model") or "deepseek-chat",
         "messages": messages,
-        "temperature": 0.2,
+        "temperature": temperature,
     }
 
     last_error = None
@@ -143,6 +150,102 @@ def _extract_json(raw: str) -> dict:
     raise ValueError("大模型输出中的 JSON 括号不配对")
 
 
+_LATEX_SYMBOL_MAP = {
+    r"\times": "×", r"\div": "÷", r"\cdot": "·", r"\pm": "±",
+    r"\mp": "∓", r"\leq": "≤", r"\le": "≤", r"\geq": "≥", r"\ge": "≥",
+    r"\neq": "≠", r"\ne": "≠", r"\approx": "≈", r"\equiv": "≡",
+    r"\angle": "∠", r"\triangle": "△", r"\circ": "°",
+    r"\pi": "π", r"\alpha": "α", r"\beta": "β", r"\gamma": "γ",
+    r"\theta": "θ", r"\infty": "∞", r"\perp": "⊥", r"\parallel": "∥",
+    r"\because": "∵", r"\therefore": "∴",
+}
+_SUPERSCRIPT_MAP = str.maketrans("0123456789+-=()n", "⁰¹²³⁴⁵⁶⁷⁸⁹⁺⁻⁼⁽⁾ⁿ")
+
+
+def plain_math_text(text) -> str:
+    """把大模型输出中的 LaTeX / Markdown 数学标记转换为学生看得懂的纯文本。
+
+    例：\\(\\frac{\\sqrt{2}}{2}\\) → √2/2；x^{2} → x²；\\times → ×。
+    同时清除公式定界符与残留反斜杠命令，避免学生在页面上看到乱码。
+    """
+    if text is None:
+        return ""
+    if not isinstance(text, str):
+        return str(text)
+    s = text
+
+    # 1) 公式定界符与排版指令
+    for token in ("\\(", "\\)", "\\[", "\\]"):
+        s = s.replace(token, "")
+    s = s.replace("$$", "").replace("$", "")
+    s = s.replace("\\\\", "\n")
+    s = re.sub(r"\\(?:left|right)\s*", "", s)
+    s = re.sub(r"\\(?:quad|qquad|,|;|!|:)\s*", " ", s)
+    s = s.replace("^{\\circ}", "°").replace("^\\circ", "°")
+
+    # 2) \text{...} / \mathrm{...} 等只保留花括号内的文字
+    for _ in range(4):
+        new_s = re.sub(
+            r"\\(?:text|mathrm|mathbf|mathit|operatorname|textbf)\{([^{}]*)\}",
+            r"\1", s,
+        )
+        if new_s == s:
+            break
+        s = new_s
+
+    # 3) 上下标
+    def _sup(m):
+        inner = m.group(1).strip()
+        if inner and all(ch in "0123456789+-=()n" for ch in inner):
+            return inner.translate(_SUPERSCRIPT_MAP)
+        return f"^({inner})"
+
+    s = re.sub(r"\^\{([^{}]*)\}", _sup, s)
+    s = re.sub(r"\^([0-9n])", lambda m: m.group(1).translate(_SUPERSCRIPT_MAP), s)
+    s = re.sub(r"_\{([^{}]*)\}", r"\1", s)
+
+    # 4) 根号与分数：循环处理嵌套结构（由内向外）
+    def _frac(m):
+        num, den = m.group(1).strip(), m.group(2).strip()
+
+        def _part(x):
+            if re.fullmatch(r"-?[A-Za-z0-9.√π]+", x):
+                return x
+            return f"({x})"
+
+        return f"{_part(num)}/{_part(den)}"
+
+    def _sqrt(m):
+        inner = m.group(1).strip()
+        if len(inner) == 1 and re.fullmatch(r"[A-Za-z0-9π]", inner):
+            return "√" + inner
+        return f"√({inner})"
+
+    for _ in range(8):
+        prev = s
+        s = re.sub(r"\\sqrt\s*\[([^\]]+)\]\s*\{([^{}]*)\}", r"\1次根号(\2)", s)
+        s = re.sub(r"\\sqrt\s*\{([^{}]*)\}", _sqrt, s)
+        s = re.sub(r"\\[dt]?frac\s*\{([^{}]*)\}\s*\{([^{}]*)\}", _frac, s)
+        if s == prev:
+            break
+
+    # 5) 常见数学符号与函数名
+    for cmd, sym in _LATEX_SYMBOL_MAP.items():
+        s = re.sub(re.escape(cmd) + r"(?![A-Za-z])", sym, s)
+    s = re.sub(r"\\(sin|cos|tan|cot|sec|csc|log|ln|lg|lim|max|min|mod)\b", r"\1", s)
+    s = s.replace("\\{", "{").replace("\\}", "}")
+
+    # 6) 清除残留 LaTeX 命令与转义符
+    s = re.sub(r"\\[A-Za-z]+\s*", "", s)
+    s = s.replace("\\", "")
+
+    # 7) 空白整理
+    s = re.sub(r"[ \t]+", " ", s)
+    s = re.sub(r" *\n *", "\n", s)
+    s = re.sub(r"\n{3,}", "\n\n", s)
+    return s.strip()
+
+
 def _is_score_valid(value) -> bool:
     """得分允许 null、空串、数值，或可转数值的字符串（如 "85"）。"""
     if value is None:
@@ -161,6 +264,31 @@ def _is_score_valid(value) -> bool:
         except ValueError:
             return False
     return False
+
+
+def normalize_mistake_score(value):
+    """把错题评分规范化为 1-10 的整数；无法解析返回 None。"""
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, str):
+        text = value.strip()
+        if not text:
+            return None
+        # 兼容 "8分"、"8/10" 等模型输出
+        digits = "".join(ch for ch in text if ch.isdigit() or ch == ".")
+        if not digits:
+            return None
+        try:
+            value = float(digits)
+        except ValueError:
+            return None
+    if not isinstance(value, (int, float)):
+        return None
+    try:
+        num = int(round(float(value)))
+    except (TypeError, ValueError, OverflowError):
+        return None
+    return max(1, min(10, num))
 
 
 def _validate_result(result) -> tuple:
@@ -216,9 +344,15 @@ def _validate_result(result) -> tuple:
         if not _is_score_valid(item.get("score")):
             warnings.append(f"第 {idx} 题得分格式非法，已置空")
             item["score"] = None
+        item["mistake_score"] = normalize_mistake_score(item.get("mistake_score"))
+        for key in ("question", "student_answer", "correct_answer",
+                    "error_reason", "knowledge_point", "analysis"):
+            if isinstance(item.get(key), str):
+                item[key] = plain_math_text(item[key])
         kept.append(item)
 
     cleaned["questions"] = kept
+    cleaned["overall_comment"] = plain_math_text(cleaned.get("overall_comment") or "")
     return cleaned, warnings
 
 
@@ -297,6 +431,17 @@ def grade_homework(subject: str, grade: str, homework_text: str, contexts: list,
     return result
 
 
+GENERATION_ANGLES = (
+    "更换数字与数据组合，保持运算关系不变",
+    "把题目情境换成生活购物/超市结账",
+    "把题目情境换成校园里的图书角、运动会或班级活动",
+    "反过来已知结果，求原来的条件",
+    "把题目情境换成图形、测量或动手操作",
+    "在原题基础上增加一个相关的小步骤，做成综合题",
+    "换成判断、选择或说理表述的设问方式",
+    "调整题目的已知与所求顺序，改变提问角度",
+)
+
 GENERATE_PROMPT_TEMPLATE = """你是一名经验丰富、善于因材施教的中小学{grade}{subject}老师。
 学生做错了下面这道题，请围绕同一个知识点，为他出一道「同类型的新题」用于检验掌握情况。{scope}
 
@@ -304,21 +449,31 @@ GENERATE_PROMPT_TEMPLATE = """你是一名经验丰富、善于因材施教的�
 {question}
 
 【原题知识点】{knowledge_point}
+【原题参考答案】{original_answer}
+【原题解析】{original_analysis}
 【学生当时的错误原因】{error_reason}
 
-【知识库检索到的参考资料】（来自电子教材/习题库，出题口径与参考答案优先以此为准）
+【知识库检索到的参考资料】（仅作教材表述与难度参考；如果资料内容与原题知识点不一致，一律以原题和【原题知识点】为准，严禁跨知识点出题）
 {context}
 
+【此前已经生成过的同类题目】（本次新题必须与这些题目明显不同：更换数字、情境、称呼或设问方式，不得照抄或只改标点）
+{avoid_questions}
+
+本次出题的变式角度提示：{angle}（可灵活运用，但必须保证与原题、历史题目都不相同）
+
 出题要求：
-1. 必须与原题考查同一个知识点、同一种题型和解题方法，难度相当，不超纲；
-2. 更换数字、情境或表述方式，不能照抄原题；
-3. 题目表述清晰、条件完整，答案唯一且便于判分；
-4. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
+1. 必须与原题考查同一个知识点、同一种题型和解题方法，难度相当，不超纲；新题的知识点必须与原题知识点一致，不能换成其他知识点；
+2. 必须更换数字、情境或表述方式，不能照抄原题，也不能与上面「已生成过的同类题目」重复或只微调数字；
+3. 若生成选择题，四个选项必须完整、互不矛盾且至少有一个正确答案，答案与选项一致；
+4. 题目、选项、答案、解析全部使用学生能直接看懂的纯文本：分数写成 3/2，根号写成 √2，平方写成 x²，角写成 ∠，乘除写成 × ÷；禁止使用任何 LaTeX 或 Markdown 公式标记（不要出现美元符号、反斜杠命令、公式定界符）；
+5. 题目表述清晰、条件完整，答案唯一且便于判分；
+6. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
 {{
-  "question": "新题目内容",
+  "question": "新题目内容（如为选择题，选项直接写在题干后面）",
   "answer": "参考答案，含关键步骤",
   "analysis": "解题思路与易错点提示",
-  "knowledge_point": "本题考查的知识点"
+  "knowledge_point": "本题考查的知识点（必须与原题知识点一致）",
+  "mistake_score": "若做错这道题的错题评分（1-10 的整数，综合难度与重要性）"
 }}"""
 
 
@@ -338,15 +493,26 @@ def _format_contexts(contexts: list) -> str:
 def generate_similar_question(subject: str, grade: str, question: str, contexts: list,
                               knowledge_point: str = "", error_reason: str = "",
                               stage: str = "", textbook_version: str = "",
-                              region: str = "") -> dict:
+                              region: str = "", avoid_questions: list = None,
+                              original_answer: str = "",
+                              original_analysis: str = "") -> dict:
     """AI 出题：依据学生的错题生成同知识点、同题型的新题。
 
-    返回 {"question", "answer", "analysis", "knowledge_point"}。
+    avoid_questions 为此前已经生成过的同类题目，会注入提示词避免重复；
+    original_answer / original_analysis 帮助模型准确理解原题，防止跨知识点出题。
+    每次调用还会随机挑选一个「变式角度」并提高采样温度，保证题目有变化。
+    返回 {"question", "answer", "analysis", "knowledge_point", "mistake_score"}。
     answer 是否下发给前端由接口层控制（默认不下发，避免学生提前看到答案）。
     """
     question = (question or "").strip()
     if not question:
         raise LLMError("原题内容为空，无法出题。")
+
+    avoid = [str(q).strip() for q in (avoid_questions or []) if str(q).strip()]
+    if avoid:
+        avoid_text = "\n".join(f"{idx}. {q}" for idx, q in enumerate(avoid[-6:], 1))
+    else:
+        avoid_text = "（暂无，但请务必变换数字与情境）"
 
     prompt = GENERATE_PROMPT_TEMPLATE.format(
         grade=grade or "中小学",
@@ -354,15 +520,19 @@ def generate_similar_question(subject: str, grade: str, question: str, contexts:
         scope=_build_scope(stage, textbook_version, region),
         question=question,
         knowledge_point=knowledge_point or "（原题未标注，请自行判断）",
+        original_answer=original_answer or "（未记录）",
+        original_analysis=original_analysis or "（未记录）",
         error_reason=error_reason or "（未记录）",
         context=_format_contexts(contexts),
+        avoid_questions=avoid_text,
+        angle=random.choice(GENERATION_ANGLES),
     )
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": prompt},
     ]
 
-    raw = _post_chat(messages, timeout=90)
+    raw = _post_chat(messages, timeout=90, temperature=1.0)
     try:
         result = _extract_json(raw)
     except Exception:
@@ -372,7 +542,7 @@ def generate_similar_question(subject: str, grade: str, question: str, contexts:
             "role": "user",
             "content": "你上一次的输出不是合法 JSON。请严格只输出符合约定结构的 JSON，不要输出其他任何内容。",
         })
-        raw = _post_chat(messages, timeout=90)
+        raw = _post_chat(messages, timeout=90, temperature=1.0)
         result = _extract_json(raw)
 
     if not isinstance(result, dict):
@@ -381,10 +551,13 @@ def generate_similar_question(subject: str, grade: str, question: str, contexts:
     if not new_question:
         raise LLMError("AI 未能生成有效题目，请稍后重试。")
     return {
-        "question": new_question,
-        "answer": str(result.get("answer") or "").strip(),
-        "analysis": str(result.get("analysis") or "").strip(),
-        "knowledge_point": str(result.get("knowledge_point") or knowledge_point or "").strip(),
+        "question": plain_math_text(new_question),
+        "answer": plain_math_text(str(result.get("answer") or "").strip()),
+        "analysis": plain_math_text(str(result.get("analysis") or "").strip()),
+        "knowledge_point": plain_math_text(
+            str(result.get("knowledge_point") or knowledge_point or "").strip()
+        ),
+        "mistake_score": normalize_mistake_score(result.get("mistake_score")),
     }
 
 

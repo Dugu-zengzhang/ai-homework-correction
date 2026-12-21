@@ -421,7 +421,7 @@ async function handleImage(file) {
     $("image-preview").style.display = "";
     if (data.ocr_text) $("question-text").value = data.ocr_text;
     $("ocr-note").textContent =
-      (data.ocr_engine === "tesseract" ? "✅ 本地 OCR 识别完成，" : "ℹ️ ") +
+      (["rapidocr", "tesseract"].includes(data.ocr_engine) ? "✅ 本地 OCR 识别完成，" : "ℹ️ ") +
       (data.ocr_note || "请核对并可手动修改识别内容后再提交批改。");
   } catch (e) {
     $("ocr-note").textContent = "";
@@ -654,10 +654,15 @@ async function loadMistakes(page = mistakePage) {
             <span class="kp-tag">${escapeHtml(m.subject || "综合")}</span>
             ${m.grade ? `<span class="kp-tag">${escapeHtml(m.grade)}</span>` : ""}
             ${m.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(m.knowledge_point)}</span>` : ""}
+            <span class="kp-tag score-tag" title="错题评分（1-10，越高越需优先复习）">🎯 错题评分 ${m.mistake_score || 5}/10</span>
+            ${m.source === "ai_similar" ? '<span class="kp-tag ai-tag">🤖 同类新题</span>' : ""}
             <span class="mistake-meta">${escapeHtml(m.created_at)}</span>
           </div>
           <div class="mistake-actions">
             ${m.mastered ? '<span class="mastered-stamp">✅ 已掌握</span>' : ""}
+            <select class="score-select" title="调整错题评分" onchange="rateMistake(${m.id}, this.value)">
+              ${mistakeScoreOptions(m.mistake_score)}
+            </select>
             <button class="mini-btn ${m.mastered ? "" : "done"}" onclick="toggleMastered(${m.id}, ${m.mastered ? 0 : 1})">
               ${m.mastered ? "标记未掌握" : "标记已掌握"}
             </button>
@@ -684,6 +689,21 @@ async function loadMistakes(page = mistakePage) {
 async function toggleMastered(id, mastered) {
   try {
     await api(`/api/mistakes/${id}`, { method: "PUT", jsonBody: { mastered } });
+    loadMistakes();
+  } catch (e) { toast(e.message, "error"); }
+}
+
+function mistakeScoreOptions(current) {
+  const cur = Math.max(1, Math.min(10, parseInt(current || 5, 10) || 5));
+  return Array.from({ length: 10 }, (_, i) => i + 1)
+    .map((n) => `<option value="${n}" ${n === cur ? "selected" : ""}>评分 ${n}</option>`)
+    .join("");
+}
+
+async function rateMistake(id, value) {
+  try {
+    await api(`/api/mistakes/${id}`, { method: "PUT", jsonBody: { mistake_score: Number(value) } });
+    toast(`错题评分已更新为 ${value} 分`, "success");
     loadMistakes();
   } catch (e) { toast(e.message, "error"); }
 }
@@ -881,7 +901,7 @@ async function handleSearchImage(file) {
   try {
     const data = await api("/api/homework/upload", { method: "POST", body: fd });
     if (data.ocr_text) $("search-query").value = data.ocr_text;
-    $("search-ocr-note").textContent = (data.ocr_engine === "tesseract" ? "✅ 本地 OCR 识别完成，" : "ℹ️ ") +
+    $("search-ocr-note").textContent = (["rapidocr", "tesseract"].includes(data.ocr_engine) ? "✅ 本地 OCR 识别完成，" : "ℹ️ ") +
       (data.ocr_text ? "已填入检索内容，可修改后点击「检索」。" : (data.ocr_note || "未识别到文字，请手动输入题目。"));
   } catch (e) {
     $("search-ocr-note").textContent = "";
@@ -1027,6 +1047,7 @@ function renderQuizQuestion() {
       <span class="kp-tag">${escapeHtml(m.subject || "综合")}</span>
       ${m.grade ? `<span class="kp-tag">${escapeHtml(m.grade)}</span>` : ""}
       ${m.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(m.knowledge_point)}</span>` : ""}
+      <span class="kp-tag score-tag">🎯 错题评分 ${m.mistake_score || 5}/10</span>
     </div>
     <div class="practice-question">${escapeHtml(m.question)}</div>
     <div class="form-item">
@@ -1191,6 +1212,8 @@ async function openAiQuestionFromResult(index) {
         question: q.question,
         knowledge_point: q.knowledge_point || "",
         error_reason: q.error_reason || "",
+        correct_answer: q.correct_answer || "",
+        analysis: q.analysis || "",
         subject: meta.subject, grade: meta.grade, stage: meta.stage,
         textbook_version: meta.textbook_version, region: meta.region,
       },
@@ -1259,12 +1282,14 @@ async function submitAiAnswer() {
     const q = (r.questions || [])[0] || {};
     const v = data.is_correct;
     const cls = v === true ? "" : v === false ? "wrong" : "unknown";
-    const badge = v === true ? "✅ 已掌握" : v === false ? "❌ 还需练习" : "⚠️ 未判定";
+    const badge = v === true ? "✅ 已掌握" : v === false ? (data.added_to_mistakes ? "❌ 答错 · 已加入错题本" : "❌ 还需练习") : "⚠️ 未判定";
     const badgeCls = v === true ? "right" : v === false ? "wrong" : "unknown";
+    const mistakeScore = data.mistake_score || q.mistake_score || 5;
     $("aiq-feedback").innerHTML = `
       <div class="q-card ${cls}">
         <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
         <div class="q-body">
+          ${v === false ? `<p><span class="label">🎯 错题评分：</span>${escapeHtml(String(mistakeScore))}/10（${data.added_to_mistakes ? "已自动加入错题本" : "未加入"}）</p>` : ""}
           ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
           ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
           ${q.error_reason ? `<p><span class="label">错误原因：</span>${escapeHtml(q.error_reason)}</p>` : ""}
@@ -1272,7 +1297,11 @@ async function submitAiAnswer() {
       </div>`;
     if (v === true) {
       toast(a.mistakeId ? "恭喜，这道错题已标记为已掌握" : "答对了，这个知识点掌握得不错", "success");
-      if (a.mistakeId) loadMistakes();
+    } else if (v === false && data.added_to_mistakes) {
+      toast(`答错了，已自动加入错题本（错题评分 ${mistakeScore}/10）`, "error");
+    }
+    if (v === true || (v === false && data.added_to_mistakes)) {
+      if (typeof loadMistakes === "function") loadMistakes();
     }
     btn.style.display = "none";
     $("aiq-again").style.display = "";

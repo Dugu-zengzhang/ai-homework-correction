@@ -13,6 +13,8 @@
 #       python -c "import ocr_service; print(ocr_service.ocr_image('screenshots/login.png')['engine'])"
 #       输出 tesseract = 已启用；输出 manual = 仍在降级模式
 # =========================================================================
+# 推荐：RapidOCR（PP-OCRv6，中文/公式混排识别更准；未安装时自动回退 Tesseract）
+rapidocr>=3.0.0
 pytesseract>=0.3.10
 pillow>=10.0
 # 扫描件 PDF 解析用：渲染 PDF 页面为图片再交给 Tesseract OCR

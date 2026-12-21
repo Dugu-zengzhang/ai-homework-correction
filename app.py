@@ -7,6 +7,7 @@
 """
 import datetime
 from datetime import timezone as _dt_timezone
+import hashlib
 import json
 import logging
 import os
@@ -63,7 +64,7 @@ def close_db(_exc):
 # 表结构升级计划：旧库补齐新增列（幂等，可重复执行）
 _SCHEMA_UPGRADES = {
     "records": ["stage", "textbook_version", "region"],
-    "mistakes": ["grade", "stage", "textbook_version"],
+    "mistakes": ["grade", "stage", "textbook_version", "mistake_score", "source"],
 }
 
 
@@ -85,6 +86,13 @@ def _migrate_db(db):
         stage = dict_service.stage_of_grade(row[1])
         if stage:
             db.execute("UPDATE records SET stage=? WHERE id=?", (stage, row[0]))
+
+    # 老错题补齐错题评分（默认 5 分）与来源
+    db.execute(
+        "UPDATE mistakes SET mistake_score=5"
+        " WHERE mistake_score IS NULL OR mistake_score='' OR CAST(mistake_score AS INTEGER) < 1"
+    )
+    db.execute("UPDATE mistakes SET source='homework' WHERE source IS NULL OR source=''")
     return added
 
 
@@ -118,10 +126,23 @@ def init_db():
             correct_answer TEXT, knowledge_point TEXT,
             error_reason TEXT, analysis TEXT, image_path TEXT,
             mastered INTEGER NOT NULL DEFAULT 0,
+            mistake_score INTEGER DEFAULT 5,
+            source TEXT DEFAULT 'homework',
+            created_at TEXT NOT NULL
+        );
+        CREATE TABLE IF NOT EXISTS generated_questions (
+            id INTEGER PRIMARY KEY AUTOINCREMENT,
+            user_id INTEGER NOT NULL,
+            source_key TEXT NOT NULL,
+            source_mistake_id INTEGER,
+            question TEXT NOT NULL,
+            knowledge_point TEXT,
             created_at TEXT NOT NULL
         );
         CREATE INDEX IF NOT EXISTS idx_mistakes_user ON mistakes(user_id);
         CREATE INDEX IF NOT EXISTS idx_records_user ON records(user_id);
+        CREATE INDEX IF NOT EXISTS idx_generated_source
+            ON generated_questions(user_id, source_key);
         """
     )
     _migrate_db(db)
@@ -480,15 +501,18 @@ def homework_grade():
     wrong_items = []
     for q in result.get("questions", []):
         if q.get("is_correct") is False:
+            mistake_score = llm_service.normalize_mistake_score(q.get("mistake_score")) or 5
             db.execute(
                 "INSERT INTO mistakes (user_id, record_id, subject, grade, stage,"
                 " textbook_version, question, student_answer, correct_answer,"
-                " knowledge_point, error_reason, analysis, image_path, mastered, created_at)"
-                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?)",
+                " knowledge_point, error_reason, analysis, image_path, mastered,"
+                " mistake_score, source, created_at)"
+                " VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,0,?,?,?)",
                 (g.user["id"], record_id, subject, grade, stage, textbook_version,
                  q.get("question"), q.get("student_answer"),
                  q.get("correct_answer"), q.get("knowledge_point"),
-                 q.get("error_reason"), q.get("analysis"), image_name, now),
+                 q.get("error_reason"), q.get("analysis"), image_name,
+                 mistake_score, MISTAKE_SOURCE_HOMEWORK, now),
             )
             wrong_items.append(q.get("question", "")[:30])
     db.commit()
@@ -500,6 +524,126 @@ def homework_grade():
         "image_url": f"/uploads/{image_name}" if image_name else None,
         "wrong_count": len(wrong_items),
     }, "批改完成")
+
+
+GENERATION_HISTORY_LIMIT = 8
+MISTAKE_SOURCE_HOMEWORK = "homework"
+MISTAKE_SOURCE_AI = "ai_similar"
+
+
+def _question_signature(text: str) -> str:
+    """题目归一化签名：只保留字母、数字与汉字，用于重复题检测。"""
+    return "".join(ch.lower() for ch in (text or "") if ch.isalnum())
+
+
+def _is_similar_question(a: str, b: str) -> bool:
+    """判断两道题是否重复（归一化完全相同，或字符二元组相似度过高）。"""
+    a_sig, b_sig = _question_signature(a), _question_signature(b)
+    if not a_sig or not b_sig:
+        return False
+    if a_sig == b_sig:
+        return True
+    if len(a_sig) < 12 or len(b_sig) < 12:
+        return False
+    bigrams_a = {a_sig[i:i + 2] for i in range(len(a_sig) - 1)}
+    bigrams_b = {b_sig[i:i + 2] for i in range(len(b_sig) - 1)}
+    union = bigrams_a | bigrams_b
+    if not union:
+        return False
+    return len(bigrams_a & bigrams_b) / len(union) >= 0.9
+
+
+def _source_key_for_question(question: str) -> str:
+    sig = _question_signature(question)
+    return "homework:" + hashlib.sha1(sig.encode("utf-8")).hexdigest()[:20]
+
+
+def _generate_varied_question(db, user_id: int, source_key: str, source_mistake_id,
+                              *, subject: str, grade: str, question: str,
+                              contexts: list, knowledge_point: str = "",
+                              error_reason: str = "", stage: str = "",
+                              textbook_version: str = "", region: str = "",
+                              original_answer: str = "",
+                              original_analysis: str = "") -> dict:
+    """生成同类新题并保证每次不同：携带历史生成记录、重复时自动重试一次。"""
+    rows = db.execute(
+        "SELECT question FROM generated_questions"
+        " WHERE user_id=? AND source_key=? ORDER BY id DESC LIMIT ?",
+        (user_id, source_key, GENERATION_HISTORY_LIMIT),
+    ).fetchall()
+    history = [r["question"] for r in rows if r["question"]]
+
+    generated = None
+    for _attempt in range(2):
+        generated = llm_service.generate_similar_question(
+            subject, grade, question, contexts,
+            knowledge_point=knowledge_point, error_reason=error_reason,
+            stage=stage, textbook_version=textbook_version, region=region,
+            avoid_questions=list(history),
+            original_answer=original_answer,
+            original_analysis=original_analysis,
+        )
+        if not any(_is_similar_question(generated["question"], old) for old in history):
+            break
+        history.append(generated["question"])
+
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    db.execute(
+        "INSERT INTO generated_questions (user_id, source_key, source_mistake_id,"
+        " question, knowledge_point, created_at) VALUES (?,?,?,?,?,?)",
+        (user_id, source_key, source_mistake_id, generated["question"],
+         generated.get("knowledge_point") or knowledge_point, now),
+    )
+    db.commit()
+    return generated
+
+
+def _save_generated_wrong_mistake(db, user_id: int, first_q: dict, *, question: str,
+                                  answer: str, subject: str, grade: str, stage: str,
+                                  textbook_version: str,
+                                  fallback_knowledge_point: str = "") -> dict:
+    """同类新题做错时写入错题本（同题重复做错则更新原记录），返回错题信息与评分。"""
+    now = datetime.datetime.now().strftime("%Y-%m-%d %H:%M:%S")
+    score = llm_service.normalize_mistake_score(first_q.get("mistake_score")) or 5
+    correct_answer = first_q.get("correct_answer") or ""
+    knowledge_point = first_q.get("knowledge_point") or fallback_knowledge_point or ""
+    error_reason = first_q.get("error_reason") or ""
+    analysis = first_q.get("analysis") or ""
+
+    existing = db.execute(
+        "SELECT id FROM mistakes WHERE user_id=? AND question=? ORDER BY id DESC LIMIT 1",
+        (user_id, question),
+    ).fetchone()
+    if existing:
+        mistake_id = existing["id"]
+        db.execute(
+            "UPDATE mistakes SET student_answer=?, correct_answer=?, knowledge_point=?,"
+            " error_reason=?, analysis=?, mastered=0, mistake_score=?, source=?"
+            " WHERE id=?",
+            (answer, correct_answer, knowledge_point, error_reason, analysis,
+             score, MISTAKE_SOURCE_AI, mistake_id),
+        )
+    else:
+        cur = db.execute(
+            "INSERT INTO mistakes (user_id, record_id, subject, grade, stage,"
+            " textbook_version, question, student_answer, correct_answer,"
+            " knowledge_point, error_reason, analysis, image_path, mastered,"
+            " mistake_score, source, created_at)"
+            " VALUES (?,NULL,?,?,?,?,?,?,?,?,?,?,NULL,0,?,?,?)",
+            (user_id, subject, grade, stage, textbook_version, question, answer,
+             correct_answer, knowledge_point, error_reason, analysis,
+             score, MISTAKE_SOURCE_AI, now),
+        )
+        mistake_id = cur.lastrowid
+    db.commit()
+    return {
+        "id": mistake_id,
+        "mistake_score": score,
+        "correct_answer": correct_answer,
+        "knowledge_point": knowledge_point,
+        "error_reason": error_reason,
+        "analysis": analysis,
+    }
 
 
 @app.post("/api/homework/generate")
@@ -522,16 +666,20 @@ def homework_generate_question():
     region = (data.get("region") or "").strip()
     knowledge_point = (data.get("knowledge_point") or "").strip()
     error_reason = (data.get("error_reason") or "").strip()
+    original_answer = (data.get("correct_answer") or "").strip()
+    original_analysis = (data.get("analysis") or "").strip()
 
     contexts = rag_engine.search(
         question, stage=stage or None, textbook_version=textbook_version or None,
     )
+    db = get_db()
     try:
-        generated = llm_service.generate_similar_question(
-            subject, grade, question, contexts,
-            knowledge_point=knowledge_point,
-            error_reason=error_reason,
+        generated = _generate_varied_question(
+            db, g.user["id"], _source_key_for_question(question), None,
+            subject=subject, grade=grade, question=question, contexts=contexts,
+            knowledge_point=knowledge_point, error_reason=error_reason,
             stage=stage, textbook_version=textbook_version, region=region,
+            original_answer=original_answer, original_analysis=original_analysis,
         )
     except llm_service.LLMError as exc:
         return fail(str(exc))
@@ -548,7 +696,7 @@ def homework_generate_question():
 @app.post("/api/homework/check-generated")
 @auth_required
 def homework_check_generated():
-    """批改学生对 AI 生成题的作答（不写批改记录、不写错题本，仅反馈掌握情况）。"""
+    """批改学生对 AI 生成题的作答；答错自动加入错题本并给出错题评分。"""
     data = request.get_json(silent=True) or {}
     question = (data.get("question") or "").strip()
     answer = (data.get("answer") or "").strip()
@@ -580,10 +728,26 @@ def homework_check_generated():
 
     questions = result.get("questions") or []
     first = questions[0] if questions else None
+    is_correct = first.get("is_correct") if first else None
+
+    added_to_mistakes = False
+    mistake_info = None
+    if is_correct is False and first:
+        db = get_db()
+        mistake_info = _save_generated_wrong_mistake(
+            db, g.user["id"], first, question=question, answer=answer,
+            subject=subject, grade=grade, stage=stage,
+            textbook_version=textbook_version,
+        )
+        added_to_mistakes = True
+
     return ok({
-        "is_correct": first.get("is_correct") if first else None,
+        "is_correct": is_correct,
         "result": result,
         "contexts": contexts,
+        "added_to_mistakes": added_to_mistakes,
+        "mistake_id": mistake_info["id"] if mistake_info else None,
+        "mistake_score": mistake_info["mistake_score"] if mistake_info else None,
     }, "批改完成")
 
 
@@ -711,7 +875,8 @@ def list_mistakes():
 
     select = ("SELECT id, subject, grade, stage, textbook_version, question,"
               " student_answer, correct_answer, knowledge_point, error_reason,"
-              " analysis, image_path, mastered, created_at FROM mistakes")
+              " analysis, image_path, mastered, mistake_score, source, created_at"
+              " FROM mistakes")
     if page is not None:
         rows = db.execute(
             select + where + " ORDER BY id DESC LIMIT ? OFFSET ?",
@@ -727,6 +892,11 @@ def list_mistakes():
         item = dict(r)
         if item.get("image_path"):
             item["image_url"] = f"/uploads/{item['image_path']}"
+        score = item.get("mistake_score")
+        try:
+            item["mistake_score"] = max(1, min(10, int(float(score)))) if score not in (None, "") else 5
+        except (TypeError, ValueError):
+            item["mistake_score"] = 5
         items.append(item)
 
     if page is not None:
@@ -738,7 +908,30 @@ def list_mistakes():
 @auth_required
 def update_mistake(mistake_id):
     data = request.get_json(silent=True) or {}
-    mastered = 1 if data.get("mastered") else 0
+    fields = []
+    params = []
+    if "mastered" in data:
+        fields.append("mastered=?")
+        params.append(1 if data.get("mastered") else 0)
+    if "mistake_score" in data:
+        raw_score = data.get("mistake_score")
+        score = None
+        if not isinstance(raw_score, bool):
+            try:
+                if isinstance(raw_score, (int, float)):
+                    if float(raw_score).is_integer():
+                        score = int(raw_score)
+                else:
+                    score = int(str(raw_score).strip())
+            except (TypeError, ValueError):
+                score = None
+        if score is None or not 1 <= score <= 10:
+            return fail("错题评分需为 1-10 的整数")
+        fields.append("mistake_score=?")
+        params.append(score)
+    if not fields:
+        return fail("没有可更新的字段")
+
     db = get_db()
     row = db.execute(
         "SELECT id FROM mistakes WHERE id=? AND user_id=?",
@@ -746,9 +939,12 @@ def update_mistake(mistake_id):
     ).fetchone()
     if not row:
         return fail("错题不存在或无权操作", 403, 403)
-    db.execute("UPDATE mistakes SET mastered=? WHERE id=?", (mastered, mistake_id))
+    db.execute(
+        "UPDATE mistakes SET " + ", ".join(fields) + " WHERE id=?",
+        params + [mistake_id],
+    )
     db.commit()
-    return ok(msg="已更新掌握状态")
+    return ok({"id": mistake_id}, "已更新")
 
 
 @app.post("/api/mistakes/<int:mistake_id>/practice")
@@ -850,8 +1046,8 @@ def mistake_quiz():
         "SELECT COUNT(*) FROM mistakes" + where, params
     ).fetchone()[0]
     rows = db.execute(
-        "SELECT id, subject, grade, knowledge_point, question, created_at"
-        " FROM mistakes" + where + " ORDER BY RANDOM() LIMIT ?",
+        "SELECT id, subject, grade, knowledge_point, question, mistake_score, source,"
+        " created_at FROM mistakes" + where + " ORDER BY RANDOM() LIMIT ?",
         params + [count],
     ).fetchall()
     items = [dict(r) for r in rows]
@@ -868,7 +1064,7 @@ def generate_mistake_question(mistake_id):
     db = get_db()
     row = db.execute(
         "SELECT id, subject, grade, stage, textbook_version, question,"
-        " knowledge_point, error_reason FROM mistakes"
+        " knowledge_point, error_reason, correct_answer, analysis FROM mistakes"
         " WHERE id=? AND user_id=?",
         (mistake_id, g.user["id"]),
     ).fetchone()
@@ -882,15 +1078,18 @@ def generate_mistake_question(mistake_id):
         textbook_version=mistake.get("textbook_version") or None,
     )
     try:
-        generated = llm_service.generate_similar_question(
-            mistake.get("subject") or "综合",
-            mistake.get("grade") or "",
-            mistake.get("question") or "",
-            contexts,
+        generated = _generate_varied_question(
+            db, g.user["id"], f"mistake:{mistake_id}", mistake_id,
+            subject=mistake.get("subject") or "综合",
+            grade=mistake.get("grade") or "",
+            question=mistake.get("question") or "",
+            contexts=contexts,
             knowledge_point=mistake.get("knowledge_point") or "",
             error_reason=mistake.get("error_reason") or "",
             stage=mistake.get("stage") or "",
             textbook_version=mistake.get("textbook_version") or "",
+            original_answer=mistake.get("correct_answer") or "",
+            original_analysis=mistake.get("analysis") or "",
         )
     except llm_service.LLMError as exc:
         return fail(str(exc))
@@ -908,11 +1107,7 @@ def generate_mistake_question(mistake_id):
 @app.post("/api/mistakes/<int:mistake_id>/check-generated")
 @auth_required
 def check_generated_answer(mistake_id):
-    """批改学生对 AI 生成题的作答；答对则把原错题标记为已掌握。
-
-    入参：question（AI 生成的题干，前端原样回传）、answer（学生作答）。
-    该题不写入错题本，仅返回是否掌握的反馈。
-    """
+    """批改学生对 AI 生成题的作答；答对标记原错题已掌握，答错则自动加入错题本并评分。"""
     data = request.get_json(silent=True) or {}
     question = (data.get("question") or "").strip()
     answer = (data.get("answer") or "").strip()
@@ -923,8 +1118,8 @@ def check_generated_answer(mistake_id):
 
     db = get_db()
     row = db.execute(
-        "SELECT id, subject, grade, stage, textbook_version FROM mistakes"
-        " WHERE id=? AND user_id=?",
+        "SELECT id, subject, grade, stage, textbook_version, knowledge_point"
+        " FROM mistakes WHERE id=? AND user_id=?",
         (mistake_id, g.user["id"]),
     ).fetchone()
     if not row:
@@ -955,14 +1150,29 @@ def check_generated_answer(mistake_id):
     questions = result.get("questions") or []
     first = questions[0] if questions else None
     is_correct = first.get("is_correct") if first else None
+    added_to_mistakes = False
+    mistake_info = None
     if is_correct is True:
         db.execute("UPDATE mistakes SET mastered=1 WHERE id=?", (mistake_id,))
         db.commit()
+    elif is_correct is False and first:
+        mistake_info = _save_generated_wrong_mistake(
+            db, g.user["id"], first, question=question, answer=answer,
+            subject=mistake.get("subject") or "综合",
+            grade=mistake.get("grade") or "",
+            stage=stage, textbook_version=textbook_version,
+            fallback_knowledge_point=mistake.get("knowledge_point") or "",
+        )
+        added_to_mistakes = True
+
     return ok({
         "is_correct": is_correct,
         "mastered": is_correct is True,
         "result": result,
         "contexts": contexts,
+        "added_to_mistakes": added_to_mistakes,
+        "mistake_id": mistake_info["id"] if mistake_info else None,
+        "mistake_score": mistake_info["mistake_score"] if mistake_info else None,
     }, "批改完成")
 
 

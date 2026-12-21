@@ -669,6 +669,14 @@ input[type="checkbox"] { accent-color: var(--primary); }
   font-size: 12px; color: var(--success); font-weight: 700;
   background: var(--success-soft); padding: 4px 10px; border-radius: 999px; line-height: 1.5;
 }
+.kp-tag.score-tag { background: var(--warning-soft); color: var(--warning); font-weight: 700; }
+.kp-tag.ai-tag { background: var(--primary-soft, #eef0fe); color: var(--primary); }
+.score-select {
+  font-size: 12px; color: var(--text-2); background: #fff;
+  border: 1px solid var(--border); border-radius: 8px;
+  padding: 4px 6px; cursor: pointer; outline: none;
+}
+.score-select:hover, .score-select:focus { border-color: var(--primary); }
 .thumb {
   display: block; max-height: 64px; border-radius: 8px; cursor: pointer;
   border: 1px solid var(--border); margin-top: 10px;

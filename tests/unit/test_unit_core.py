@@ -88,7 +88,7 @@ class TestOCRTextClean:
 
         from ocr_service import ocr_image
         result = ocr_image(str(p))
-        assert result["engine"] == "tesseract"
+        assert result["engine"] in ("rapidocr", "tesseract")
         assert result["text"].strip()
 
 
