@@ -88,6 +88,9 @@ if (user.role === "admin") {
   if ($("nav-admin-label")) $("nav-admin-label").style.display = "";
 }
 
+/* 进入页面即拉取错题总数，让侧边栏与错题本标题直接显示数量 */
+refreshMistakeCount();
+
 /* 顶栏标题随当前视图联动 */
 const VIEW_META = {
   grade: ["作业批改", "上传作业图片，AI 结合知识库逐题批改"],
@@ -621,6 +624,47 @@ let mistakePage = 1;
 let mistakeCache = [];
 $("filter-btn").onclick = () => { mistakePage = 1; loadMistakes(1); };
 
+/* 错题数量展示：侧边栏徽标 + 页面标题徽标 + 筛选结果提示 */
+function _setBadge(el, count) {
+  if (!el) return;
+  const n = Number(count) || 0;
+  el.textContent = n > 99 ? "99+" : String(n);
+  el.classList.toggle("is-zero", n === 0);
+}
+
+function updateMistakeCount(total, params, masteredCount) {
+  const n = Number(total) || 0;
+  _setBadge($("nav-mistake-badge"), n);
+  if ($("mistake-total-badge")) {
+    $("mistake-total-badge").textContent = `共 ${n} 道`;
+    $("mistake-total-badge").classList.toggle("is-zero", n === 0);
+  }
+  if ($("mistake-mastered-badge") && masteredCount !== undefined && masteredCount !== null) {
+    const m = Number(masteredCount) || 0;
+    $("mistake-mastered-badge").textContent = `已掌握 ${m} 道`;
+    $("mistake-mastered-badge").classList.toggle("is-zero", m === 0);
+  }
+  if ($("mistake-count-hint")) {
+    const filtered = params && Array.from(params.keys()).some((k) =>
+      ["stage", "subject", "grade", "textbook_version", "mastered", "keyword"].includes(k)
+      && String(params.get(k) || "").trim() !== "");
+    $("mistake-count-hint").textContent = filtered
+      ? `筛选结果 ${n} 道`
+      : `共 ${n} 道错题`;
+  }
+}
+
+/* 单独拉取错题总数与已掌握数量（登录后 / 批改完成后刷新徽标） */
+async function refreshMistakeCount() {
+  try {
+    const [all, mastered] = await Promise.all([
+      api("/api/mistakes?page=1&page_size=1"),
+      api("/api/mistakes?page=1&page_size=1&mastered=1"),
+    ]);
+    updateMistakeCount(all.total, null, mastered.total);
+  } catch (e) { /* 数量展示失败不打断主流程 */ }
+}
+
 async function loadMistakes(page = mistakePage) {
   const fsel = filterCascade.current();
   const params = new URLSearchParams({
@@ -642,6 +686,7 @@ async function loadMistakes(page = mistakePage) {
     const items = data.items || [];
     mistakeCache = items;
     mistakePage = data.page || 1;
+    updateMistakeCount(data.total, params);
     if (!items.length) {
       listEl.innerHTML = '<div class="empty"><span class="ico">📭</span>还没有错题，去批改一份作业吧～</div>';
       pagerEl.innerHTML = "";
@@ -690,6 +735,7 @@ async function toggleMastered(id, mastered) {
   try {
     await api(`/api/mistakes/${id}`, { method: "PUT", jsonBody: { mastered } });
     loadMistakes();
+    refreshMistakeCount();
   } catch (e) { toast(e.message, "error"); }
 }
 
@@ -1302,6 +1348,7 @@ async function submitAiAnswer() {
     }
     if (v === true || (v === false && data.added_to_mistakes)) {
       if (typeof loadMistakes === "function") loadMistakes();
+      refreshMistakeCount();
     }
     btn.style.display = "none";
     $("aiq-again").style.display = "";
