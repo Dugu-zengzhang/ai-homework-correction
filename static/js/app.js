@@ -462,10 +462,20 @@ $("grade-btn").onclick = async () => {
     });
     renderResult(data);
     loadRecords(1);
-    if (data.wrong_count > 0) {
-      toast(`批改完成，已自动收录 ${data.wrong_count} 道错题到错题本`, "success");
-    } else {
+    const wrongCount = Number(data.wrong_count) || 0;
+    const incompleteCount = Number(data.incomplete_count) || 0;
+    const unknownCount = Number(data.unknown_count) || 0;
+    const correctCount = Number(data.correct_count) || 0;
+    if (wrongCount > 0) {
+      toast(`批改完成，已自动收录 ${wrongCount} 道错题到错题本`, "success");
+    } else if (incompleteCount > 0) {
+      toast(`批改完成，有 ${incompleteCount} 道题题目不全无法判定，请补全题目后重新批改`, "error");
+    } else if (unknownCount > 0) {
+      toast(`批改完成，有 ${unknownCount} 道题未判定对错，请查看参考答案`, "error");
+    } else if (correctCount > 0) {
       toast("批改完成，全部正确，太棒了！", "success");
+    } else {
+      toast("批改完成，请查看批改结果", "");
     }
   } catch (e) {
     toast(e.message, "error");
@@ -477,6 +487,26 @@ $("grade-btn").onclick = async () => {
 
 let lastGradeMeta = null;
 let lastGradeQuestions = [];
+
+const _INCOMPLETE_PATTERN = /题目不全|题目内容不完整|题干不完整|题目信息不足|内容残缺|无法识别|无法确定原题|未完整显示|没有完整显示|没有完整识别/;
+
+/* 题目是否不全：优先用后端标记；旧记录按题干/解析/总评文案兜底判断 */
+function isIncompleteQuestion(q, result) {
+  if (q && q.question_incomplete === true) return true;
+  if (q && q.is_correct === true) return false;
+  const text = [
+    q && q.question, q && q.error_reason, q && q.analysis,
+    result && result.overall_comment,
+  ].filter(Boolean).join(" ");
+  return _INCOMPLETE_PATTERN.test(text);
+}
+
+function gradeBadgeHtml(q, result) {
+  if (q.is_correct === true) return '<span class="q-badge right">✔ 回答正确</span>';
+  if (q.is_correct === false) return '<span class="q-badge wrong">✘ 回答错误</span>';
+  if (isIncompleteQuestion(q, result)) return '<span class="q-badge incomplete">⚠ 题目不全</span>';
+  return '<span class="q-badge unknown">— 仅提供参考答案</span>';
+}
 
 function renderResult(data) {
   const r = data.result || {};
@@ -495,11 +525,7 @@ function renderResult(data) {
   const questions = lastGradeQuestions.map((q, idx) => {
     const correct = q.is_correct;
     const cls = correct === true ? "" : correct === false ? "wrong" : "unknown";
-    const badge = correct === true
-      ? '<span class="q-badge right">✔ 回答正确</span>'
-      : correct === false
-        ? '<span class="q-badge wrong">✘ 回答错误</span>'
-        : '<span class="q-badge unknown">— 仅提供参考答案</span>';
+    const badge = gradeBadgeHtml(q, r);
     const field = (label, val) =>
       val ? `<p><span class="label">${label}</span>${escapeHtml(val)}</p>` : "";
     return `<div class="q-card ${cls}">
@@ -585,11 +611,7 @@ async function openRecordDetail(id) {
     const questions = (res.questions || []).map((q) => {
       const correct = q.is_correct;
       const cls = correct === true ? "" : correct === false ? "wrong" : "unknown";
-      const badge = correct === true
-        ? '<span class="q-badge right">✔ 回答正确</span>'
-        : correct === false
-          ? '<span class="q-badge wrong">✘ 回答错误</span>'
-          : '<span class="q-badge unknown">— 仅提供参考答案</span>';
+      const badge = gradeBadgeHtml(q, res);
       return `<div class="q-card ${cls}">
         <div class="q-head"><strong>📝 ${escapeHtml(q.question || "题目")}</strong>${badge}</div>
         <div class="q-body">

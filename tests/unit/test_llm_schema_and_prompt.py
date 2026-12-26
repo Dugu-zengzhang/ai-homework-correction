@@ -100,6 +100,66 @@ class TestSchemaValidation:
         assert cleaned == {"score": None, "overall_comment": "", "questions": []}
         assert warnings
 
+    def test_question_incomplete_true_never_marked_correct(self):
+        """题目不全时不能显示为正确：is_correct 即使为 true 也降级为未判定。"""
+        from llm_service import _validate_result
+        cleaned, warnings = _validate_result({
+            "questions": [{
+                "question": "题目内容无法识别",
+                "is_correct": True,
+                "question_incomplete": True,
+            }]
+        })
+        q = cleaned["questions"][0]
+        assert q["question_incomplete"] is True
+        assert q["is_correct"] is None
+        assert warnings == []
+
+    def test_question_incomplete_keeps_wrong_verdict(self):
+        """明确判错的题就是错了，不受题目不全标记影响。"""
+        from llm_service import _validate_result
+        cleaned, _ = _validate_result({
+            "questions": [{
+                "question": "1+1=? 学生答 3",
+                "is_correct": False,
+                "question_incomplete": False,
+                "error_reason": "算错了",
+            }]
+        })
+        q = cleaned["questions"][0]
+        assert q["is_correct"] is False
+        assert q["question_incomplete"] is False
+
+    def test_question_incomplete_inferred_from_text(self):
+        """模型未显式给出字段时，按题干/解析中的题目不全提示兜底识别。"""
+        from llm_service import _validate_result
+        cleaned, _ = _validate_result({
+            "questions": [{
+                "question": "题目内容无法识别（OCR 仅识别到“1=6”，无法确定原题）",
+                "is_correct": None,
+                "analysis": "题目内容没有完整识别出来，无法判断对错。",
+            }]
+        })
+        q = cleaned["questions"][0]
+        assert q["question_incomplete"] is True
+        assert q["is_correct"] is None
+
+    def test_null_for_missing_answer_not_incomplete(self):
+        """仅缺学生作答（题目完整）时不应标成题目不全。"""
+        from llm_service import _validate_result
+        cleaned, _ = _validate_result({
+            "questions": [{
+                "question": "计算 1+1=?",
+                "student_answer": None,
+                "is_correct": None,
+                "correct_answer": "2",
+                "analysis": "1+1=2。",
+            }]
+        })
+        q = cleaned["questions"][0]
+        assert q["question_incomplete"] is False
+        assert q["is_correct"] is None
+
     def test_grade_homework_exposes_warnings(self, monkeypatch):
         """脏题被丢弃后，告警通过 result["warnings"] 透出，且不影响好题。"""
         import llm_service as llm_mod
@@ -166,3 +226,12 @@ class TestPromptScope:
         assert "学段：小学" in prompt
         assert "教材版本：" not in prompt
         assert "地区：" not in prompt
+
+    def test_prompt_requires_strict_wrong_and_incomplete_flag(self, monkeypatch):
+        """提示词要求：错了就是错了；题目不全需标 question_incomplete 而不是判对。"""
+        llm_mod, captured = self._capture(monkeypatch)
+        llm_mod.grade_homework("数学", "五年级", "1=6", [])
+        prompt = captured["prompt"]
+        assert "错了就是错了" in prompt
+        assert "question_incomplete" in prompt
+        assert "题目不全" in prompt

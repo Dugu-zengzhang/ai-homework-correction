@@ -272,6 +272,44 @@ class TestHomeworkGradeAPI:
         assert "地区" in data.get("msg", "")
 
     @pytest.mark.integration
+    def test_grade_counts_incomplete_and_wrong_separately(
+        self, client, student_headers, sandbox_config, monkeypatch
+    ):
+        """批改结果区分：答错计入错题；题目不全单独计数，不能被当成全部正确。"""
+        import llm_service as llm_mod
+
+        payload = {
+            "score": None,
+            "overall_comment": "有题目内容没有完整显示。",
+            "questions": [
+                {"question": "1+1=?", "student_answer": "3", "is_correct": False,
+                 "correct_answer": "2", "error_reason": "算错", "analysis": "1+1=2"},
+                {"question": "题目内容无法识别（OCR 仅识别到 1=6）",
+                 "student_answer": "1=6", "is_correct": None,
+                 "question_incomplete": True, "correct_answer": "题目不全",
+                 "error_reason": "题目不全", "analysis": "题目内容没有完整识别出来"},
+                {"question": "2+2=?", "student_answer": "4", "is_correct": True,
+                 "correct_answer": "4", "analysis": "2+2=4"},
+            ],
+        }
+        monkeypatch.setattr(llm_mod, "grade_homework", lambda *a, **k: payload)
+
+        resp = client.post("/api/homework/grade", headers=student_headers,
+                           json={"subject": "数学", "grade": "小学五年级",
+                                 "question_text": "1+1=? 1=6 2+2=?"})
+        body = j(resp)
+        assert resp.status_code == 200 and body["code"] == 0, body.get("msg")
+        data = body["data"]
+        assert data["wrong_count"] == 1
+        assert data["correct_count"] == 1
+        assert data["incomplete_count"] == 1
+        assert data["unknown_count"] == 0
+
+        # 题目不全的题不入错题本，也不计入答对
+        items = j(client.get("/api/mistakes", headers=student_headers))["data"]
+        assert len(items) == 1 and items[0]["question"] == "1+1=?"
+
+    @pytest.mark.integration
     def test_grade_internal_error_logged(self, client, student_headers, monkeypatch):
         """D-11：批改接口内部异常必须落日志，且仍返回统一错误文案。"""
         import llm_service as llm_mod

@@ -584,6 +584,7 @@ input[type="checkbox"] { accent-color: var(--primary); }
 .q-badge.right { background: var(--success-soft); color: var(--success); }
 .q-badge.wrong { background: var(--danger-soft); color: var(--danger); }
 .q-badge.unknown { background: #f1f3f7; color: var(--text-2); }
+.q-badge.incomplete { background: var(--warning-soft); color: var(--warning); }
 .q-body p { margin: 6px 0; font-size: 13.8px; line-height: 1.78; color: var(--text); }
 .q-body .label {
   display: inline-block; vertical-align: 1px;

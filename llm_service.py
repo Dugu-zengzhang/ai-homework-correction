@@ -37,10 +37,12 @@ GRADE_PROMPT_TEMPLATE = """请批改以下{grade}{subject}作业。{scope}
 批改要求：
 1. 逐题判断学生作答是否正确；若资料中有标准答案/解题步骤，请严格依据资料判断。
 2. 参考资料未覆盖的题目，可依据你的学科知识判断，但要在解析中说明。
-3. 若某题只有题目、识别不到学生作答，is_correct 设为 null，并直接给出参考答案与解析。
-4. 解析要写出关键解题步骤；错题要指出错误原因和对应知识点。
-5. 所有字段使用学生看得懂的纯文本：分数写 3/2，根号写 √2，平方写 x²，角写 ∠，乘除写 × ÷；禁止使用 LaTeX/Markdown 公式标记（如美元符号、反斜杠命令、公式定界符）。
-6. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
+3. 判错要严格：错了就是错了。学生作答与正确答案不符就设 is_correct 为 false，不要因为题目格式简单、题目不完整或表述不流畅而回避判错，也不要把答错判成正确。
+4. 若题目内容残缺、无法识别完整题意（如只有零散字符、缺少题干或条件），导致确实无法判断学生答得对不对：is_correct 设为 null，question_incomplete 设为 true，error_reason 写明「题目不全」，并给出能给出的说明。
+5. 若某题题目完整但识别不到学生作答：is_correct 设为 null，question_incomplete 设为 false，并直接给出参考答案与解析。
+6. 解析要写出关键解题步骤；错题要指出错误原因和对应知识点。
+7. 所有字段使用学生看得懂的纯文本：分数写 3/2，根号写 √2，平方写 x²，角写 ∠，乘除写 × ÷；禁止使用 LaTeX/Markdown 公式标记（如美元符号、反斜杠命令、公式定界符）。
+8. 只输出 JSON，不要输出任何额外文字，JSON 结构如下：
 {{
   "score": "本次作业总体得分（百分制，无法评分可填 null）",
   "overall_comment": "总体评语，含鼓励与改进建议，50-150字",
@@ -49,6 +51,7 @@ GRADE_PROMPT_TEMPLATE = """请批改以下{grade}{subject}作业。{scope}
       "question": "题目内容",
       "student_answer": "学生作答，没有则填 null",
       "is_correct": true,
+      "question_incomplete": false,
       "score": "该题得分，无法评分填 null",
       "mistake_score": "错题评分（1-10 的整数）：综合题目难度、知识点重要程度、学生错误严重程度，越高越需要优先复习；答对填 null",
       "correct_answer": "参考答案",
@@ -291,6 +294,12 @@ def normalize_mistake_score(value):
     return max(1, min(10, num))
 
 
+_INCOMPLETE_HINTS = (
+    "题目不全", "题目内容不完整", "题干不完整", "题目信息不足", "内容残缺",
+    "无法识别", "无法确定原题", "未完整显示", "没有完整显示", "没有完整识别",
+)
+
+
 def _validate_result(result) -> tuple:
     """按约定 Schema 校验并清洗大模型输出，返回 (cleaned, warnings)。
 
@@ -341,6 +350,18 @@ def _validate_result(result) -> tuple:
         if not (isinstance(value, bool) or value is None):
             warnings.append(f"第 {idx} 题 is_correct 类型非法（{value!r}），已丢弃")
             continue
+        # 题目不全标记：模型显式标注，或题干/解析文本明确说明无法识别完整题目
+        incomplete = item.get("question_incomplete") is True
+        if not incomplete and value is not False:
+            probe = " ".join(str(item.get(k) or "") for k in (
+                "question", "error_reason", "analysis"))
+            if any(token in probe for token in _INCOMPLETE_HINTS):
+                incomplete = True
+        item["question_incomplete"] = incomplete
+        # 题目不全时不能显示为「正确」：降级为未判定，由前端显示「题目不全」
+        if incomplete and value is True:
+            item["is_correct"] = None
+            value = None
         if not _is_score_valid(item.get("score")):
             warnings.append(f"第 {idx} 题得分格式非法，已置空")
             item["score"] = None

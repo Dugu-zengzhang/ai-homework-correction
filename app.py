@@ -555,6 +555,9 @@ def homework_grade():
 
     # 错题自动落库（仅判定为错误的题目；is_correct=null 不入错题）
     wrong_items = []
+    correct_count = 0
+    incomplete_count = 0
+    unknown_count = 0
     for q in result.get("questions", []):
         if q.get("is_correct") is False:
             mistake_score = llm_service.normalize_mistake_score(q.get("mistake_score")) or 5
@@ -571,6 +574,12 @@ def homework_grade():
                  mistake_score, MISTAKE_SOURCE_HOMEWORK, now),
             )
             wrong_items.append(q.get("question", "")[:30])
+        elif q.get("is_correct") is True:
+            correct_count += 1
+        elif q.get("question_incomplete") is True:
+            incomplete_count += 1
+        else:
+            unknown_count += 1
     db.commit()
 
     return ok({
@@ -579,6 +588,9 @@ def homework_grade():
         "contexts": contexts,
         "image_url": f"/uploads/{image_name}" if image_name else None,
         "wrong_count": len(wrong_items),
+        "correct_count": correct_count,
+        "incomplete_count": incomplete_count,
+        "unknown_count": unknown_count,
     }, "批改完成")
 
 
