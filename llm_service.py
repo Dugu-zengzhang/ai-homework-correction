@@ -249,6 +249,51 @@ def plain_math_text(text) -> str:
     return s.strip()
 
 
+OCR_REFINE_PROMPT = """下面是对学生{subject}作业图片做 OCR 得到的原始文本，识别结果可能存在错别字、数学符号错误或公式排版错乱。请你只做 OCR 识别校正：
+
+【OCR 原始文本】
+{text}
+
+校正要求：
+1. 只修正明显的识别错误：错别字、数学/物理/化学符号（如 √ π α β θ ∠ ° ± ≤ ≥ ≠ ≈ ² ³）、上下标、根号与分数排版、选择题选项（A. B. C. D.）和题号分行；保持原有选项和符号完整，不要删减；
+2. 严禁解题、严禁给出答案、严禁补充图片中没有出现的题目内容、条件或步骤；不确定的地方必须保持原样；
+3. 不要改变学生的作答内容，不要把学生的错误答案改成正确答案；
+4. 所有公式用学生能看懂的纯文本：分数写 a/b（如 √15/4），平方写 x²，根号写 √，不要使用 LaTeX / Markdown（不要出现美元符号、反斜杠命令、代码块）；
+5. 只输出校正后的文本，保持原有题号与换行，不要任何解释或额外文字。"""
+
+
+def refine_ocr_text(text: str, subject: str = "", stage: str = "") -> str:
+    """用大模型校正 OCR 文本中的公式符号与排版错误。
+
+    仅在配置了 DeepSeek Key 时调用；网络失败、超时或输出长度异常时回退原文，
+    保证 OCR 主链路不因校正失败而中断。
+    """
+    raw_text = (text or "").strip()
+    if not raw_text:
+        return ""
+    settings = config.load_settings()
+    if not settings.get("deepseek_api_key"):
+        return raw_text
+    subject_label = "".join(x for x in (stage, subject) if x) or "中小学"
+    prompt = OCR_REFINE_PROMPT.format(subject=subject_label, text=raw_text)
+    messages = [
+        {"role": "system", "content": "你只负责校正 OCR 文本识别错误，不解题、不补充内容、不修改学生作答。"},
+        {"role": "user", "content": prompt},
+    ]
+    try:
+        raw = _post_chat(messages, timeout=25, temperature=0.1)
+    except Exception:
+        return raw_text
+    cleaned = plain_math_text(str(raw or "").strip())
+    cleaned = re.sub(r"^```[a-zA-Z]*\s*|\s*```$", "", cleaned).strip()
+    if len(cleaned) < 2:
+        return raw_text
+    # 防幻觉护栏：校正结果长度明显异常（大幅删改或凭空扩写）时回退原文
+    if len(cleaned) < len(raw_text) * 0.4 or len(cleaned) > len(raw_text) * 2.2 + 40:
+        return raw_text
+    return cleaned
+
+
 def _is_score_valid(value) -> bool:
     """得分允许 null、空串、数值，或可转数值的字符串（如 "85"）。"""
     if value is None:

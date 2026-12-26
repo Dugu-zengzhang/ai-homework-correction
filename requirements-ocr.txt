@@ -13,8 +13,11 @@
 #       python -c "import ocr_service; print(ocr_service.ocr_image('screenshots/login.png')['engine'])"
 #       输出 tesseract = 已启用；输出 manual = 仍在降级模式
 # =========================================================================
-# 推荐：RapidOCR（PP-OCRv6，中文/公式混排识别更准；未安装时自动回退 Tesseract）
+# 推荐：RapidOCR（PP-OCRv6，中文/英文/公式混排识别更准；未安装时自动回退 Tesseract）
+# 首次使用 high 精度模式会自动从 ModelScope 下载 PP-OCRv6 medium 模型到 data/ocr_models/
 rapidocr>=3.0.0
+# 图像增强（低对比/模糊/手写照片：CLAHE 对比度 + 锐化）
+opencv-python-headless>=4.8
 pytesseract>=0.3.10
 pillow>=10.0
 # 扫描件 PDF 解析用：渲染 PDF 页面为图片再交给 Tesseract OCR

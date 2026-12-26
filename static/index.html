@@ -370,6 +370,37 @@
             <label>接口地址（OpenAI 兼容）</label>
             <input id="set-baseurl" placeholder="https://api.deepseek.com">
           </div>
+          <div class="row">
+            <div class="form-item" style="flex:1;">
+              <label>OCR 精度模式</label>
+              <select id="set-ocr-model-size">
+                <option value="medium">高精度（PP-OCRv6 medium，公式/手写更准，推荐）</option>
+                <option value="small">快速（内置轻量模型）</option>
+              </select>
+            </div>
+            <div class="form-item" style="flex:1;display:flex;align-items:center;gap:8px;padding-top:26px;">
+              <input type="checkbox" id="set-ocr-ai" style="width:auto;">
+              <label for="set-ocr-ai" style="margin:0;font-weight:500;cursor:pointer;">OCR 后用 AI 校正数学公式 / 符号（只校正，不解题）</label>
+            </div>
+          </div>
+          <div class="form-item">
+            <label>可选：视觉大模型 OCR（手写 / 复杂公式 / 中英文混排更准；OpenAI 兼容多模态接口，留空不启用）</label>
+            <div class="row">
+              <div class="form-item" style="flex:1.2;">
+                <input id="set-vlm-baseurl" placeholder="接口地址，如 https://dashscope.aliyuncs.com/compatible-mode/v1">
+              </div>
+              <div class="form-item" style="flex:1;">
+                <input id="set-vlm-model" placeholder="视觉模型，如 qwen-vl-max / glm-4v / doubao-vision">
+              </div>
+              <div class="form-item" style="flex:1;">
+                <input id="set-vlm-apikey" type="password" placeholder="视觉模型 API Key（留空不修改）">
+              </div>
+            </div>
+            <label style="display:flex;align-items:center;gap:8px;font-weight:500;cursor:pointer;margin-top:2px;">
+              <input type="checkbox" id="set-vlm-enabled" style="width:auto;">
+              启用视觉大模型 OCR（优先于本地 OCR，失败时自动回退本地）
+            </label>
+          </div>
           <button class="btn btn-primary" id="save-settings-btn">保存设置</button>
         </div>
       </section>

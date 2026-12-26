@@ -481,7 +481,12 @@ def homework_upload():
     with open(save_path, "wb") as f:
         f.write(content)
 
-    ocr_result = ocr_service.ocr_image(save_path)
+    # 学科 / 学段用于选择公式识别策略与 AI 校正（未传时保持通用识别）
+    upload_subject = (request.form.get("subject") or "").strip()
+    upload_stage = (request.form.get("stage") or "").strip()
+    ocr_result = ocr_service.ocr_image(
+        save_path, subject=upload_subject, stage=upload_stage
+    )
     return ok({
         "image_name": filename,
         "image_url": f"/uploads/{filename}",
@@ -1576,6 +1581,11 @@ def get_settings():
     s = config.load_settings()
     key = s.get("deepseek_api_key") or ""
     masked = (key[:6] + "****" + key[-4:]) if len(key) > 12 else ("****" if key else "")
+    vlm_key = s.get("vlm_ocr_api_key") or ""
+    vlm_masked = (
+        (vlm_key[:4] + "****" + vlm_key[-4:]) if len(vlm_key) > 10
+        else ("****" if vlm_key else "")
+    )
     return ok({
         "deepseek_api_key_masked": masked,
         "deepseek_base_url": s.get("deepseek_base_url"),
@@ -1584,6 +1594,12 @@ def get_settings():
         "chunk_overlap": s.get("chunk_overlap"),
         "top_k": s.get("top_k"),
         "min_score": s.get("min_score"),
+        "ocr_model_size": s.get("ocr_model_size"),
+        "ocr_ai_correct": bool(s.get("ocr_ai_correct", True)),
+        "vlm_ocr_enabled": bool(s.get("vlm_ocr_enabled", False)),
+        "vlm_ocr_base_url": s.get("vlm_ocr_base_url") or "",
+        "vlm_ocr_model": s.get("vlm_ocr_model") or "",
+        "vlm_ocr_api_key_masked": vlm_masked,
     })
 
 
@@ -1645,6 +1661,23 @@ def update_settings():
         patch["top_k"] = top_k
     if min_score is not None:
         patch["min_score"] = min_score
+
+    # OCR 增强配置：精度模式 / AI 公式校正 / 可选视觉大模型 OCR
+    if "ocr_model_size" in data:
+        size = str(data.get("ocr_model_size") or "").strip().lower()
+        if size not in ("medium", "small"):
+            return fail("ocr_model_size 仅支持 medium 或 small")
+        patch["ocr_model_size"] = size
+    if "ocr_ai_correct" in data:
+        patch["ocr_ai_correct"] = bool(data.get("ocr_ai_correct"))
+    if "vlm_ocr_enabled" in data:
+        patch["vlm_ocr_enabled"] = bool(data.get("vlm_ocr_enabled"))
+    if "vlm_ocr_base_url" in data:
+        patch["vlm_ocr_base_url"] = str(data.get("vlm_ocr_base_url") or "").strip()
+    if "vlm_ocr_model" in data:
+        patch["vlm_ocr_model"] = str(data.get("vlm_ocr_model") or "").strip()
+    if data.get("vlm_ocr_api_key"):
+        patch["vlm_ocr_api_key"] = str(data["vlm_ocr_api_key"]).strip()
 
     config.save_settings(patch)
     return ok(msg="设置已保存")

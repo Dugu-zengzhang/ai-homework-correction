@@ -220,6 +220,35 @@ class TestHomeworkGradeAPI:
         assert "请选择" in j(resp).get("msg", "")
 
     @pytest.mark.integration
+    def test_upload_passes_subject_and_stage_to_ocr(self, client, student_headers,
+                                                    monkeypatch, tmp_path):
+        """上传接口把当前学科/学段传给 OCR，用于公式模式与英语模式优化。"""
+        import ocr_service
+        captured = {}
+
+        def fake_ocr(path, subject="", stage=""):
+            captured["subject"] = subject
+            captured["stage"] = stage
+            return {"text": "6. 过点(0,-2) 测试", "engine": "rapidocr", "note": "ok"}
+
+        monkeypatch.setattr(ocr_service, "ocr_image", fake_ocr)
+        from PIL import Image
+        img_path = tmp_path / "hw.png"
+        Image.new("RGB", (40, 40), "white").save(str(img_path))
+        with open(str(img_path), "rb") as f:
+            resp = client.post(
+                "/api/homework/upload",
+                headers=student_headers,
+                data={"image": (f, "hw.png"), "subject": "数学", "stage": "初中"},
+                content_type="multipart/form-data",
+            )
+        body = j(resp)
+        assert resp.status_code == 200 and body["code"] == 0, body.get("msg")
+        assert captured == {"subject": "数学", "stage": "初中"}
+        assert body["data"]["ocr_text"] == "6. 过点(0,-2) 测试"
+        assert body["data"]["ocr_engine"] == "rapidocr"
+
+    @pytest.mark.integration
     def test_upload_bad_ext_blocked(self, client, student_headers, tmp_path):
         """上传非图片文件（exe）→ 格式拦截。"""
         bad = tmp_path / "bad.exe"
@@ -592,6 +621,31 @@ class TestKnowledgeAPI:
         assert got["deepseek_model"] == "deepseek-v3-turbo"
         assert got["chunk_size"] == 600
         assert got["top_k"] == 10
+
+    @pytest.mark.integration
+    def test_settings_ocr_options_persist(self, client, admin_headers):
+        """OCR 增强配置（精度模式 / AI 校正 / 视觉大模型 OCR）可保存并回显。"""
+        resp = client.put("/api/settings", headers=admin_headers, json={
+            "ocr_model_size": "small",
+            "ocr_ai_correct": False,
+            "vlm_ocr_enabled": True,
+            "vlm_ocr_base_url": "https://vision.mock/v1",
+            "vlm_ocr_model": "qwen-vl-max",
+            "vlm_ocr_api_key": "sk-vlm-secret-123456",
+        })
+        assert j(resp)["code"] == 0, j(resp).get("msg")
+        got = j(client.get("/api/settings", headers=admin_headers))["data"]
+        assert got["ocr_model_size"] == "small"
+        assert got["ocr_ai_correct"] is False
+        assert got["vlm_ocr_enabled"] is True
+        assert got["vlm_ocr_base_url"] == "https://vision.mock/v1"
+        assert got["vlm_ocr_model"] == "qwen-vl-max"
+        assert "sk-vlm-secret-123456" not in got["vlm_ocr_api_key_masked"]
+        assert "****" in got["vlm_ocr_api_key_masked"]
+
+        bad = client.put("/api/settings", headers=admin_headers,
+                         json={"ocr_model_size": "huge"})
+        assert j(bad)["code"] != 0
 
     @pytest.mark.integration
     def test_settings_reject_overlap_ge_chunk_size(self, client, admin_headers):

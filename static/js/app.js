@@ -418,7 +418,14 @@ async function handleImage(file) {
   if (!file.type.startsWith("image/")) return toast("请选择图片文件", "error");
   const fd = new FormData();
   fd.append("image", file);
-  $("ocr-note").textContent = "图片上传中，正在进行 OCR 识别…";
+  // 携带当前所选学科/学段：数学启用公式规范化与 AI 校正；英语优化中英文识别
+  try {
+    const sel = gradeCascade.current();
+    if (sel.subject) fd.append("subject", sel.subject);
+    if (sel.stage) fd.append("stage", sel.stage);
+  } catch (e) { /* 级联尚未就绪时按通用模式识别 */ }
+  $("ocr-note").textContent = "图片上传中，正在进行 OCR 识别（请稍候）…";
+  $("grade-btn").disabled = true;
   try {
     const data = await api("/api/homework/upload", { method: "POST", body: fd });
     currentImage = { image_name: data.image_name, image_url: data.image_url };
@@ -426,11 +433,14 @@ async function handleImage(file) {
     $("image-preview").style.display = "";
     if (data.ocr_text) $("question-text").value = data.ocr_text;
     $("ocr-note").textContent =
-      (["rapidocr", "tesseract"].includes(data.ocr_engine) ? "✅ 本地 OCR 识别完成，" : "ℹ️ ") +
+      (["rapidocr", "tesseract"].includes(data.ocr_engine) ? "✅ 本地 OCR 识别完成，"
+        : data.ocr_engine === "vlm" ? "✅ 视觉大模型 OCR 识别完成，" : "ℹ️ ") +
       (data.ocr_note || "请核对并可手动修改识别内容后再提交批改。");
   } catch (e) {
     $("ocr-note").textContent = "";
     toast(e.message, "error");
+  } finally {
+    $("grade-btn").disabled = false;
   }
 }
 
@@ -801,6 +811,14 @@ async function loadKnowledge() {
     $("set-apikey").placeholder = s.deepseek_api_key_masked
       ? "已配置：" + s.deepseek_api_key_masked + "（留空不修改）"
       : "sk-...";
+    if ($("set-ocr-model-size")) $("set-ocr-model-size").value = s.ocr_model_size || "medium";
+    if ($("set-ocr-ai")) $("set-ocr-ai").checked = s.ocr_ai_correct !== false;
+    if ($("set-vlm-enabled")) $("set-vlm-enabled").checked = !!s.vlm_ocr_enabled;
+    if ($("set-vlm-baseurl")) $("set-vlm-baseurl").value = s.vlm_ocr_base_url || "";
+    if ($("set-vlm-model")) $("set-vlm-model").value = s.vlm_ocr_model || "";
+    if ($("set-vlm-apikey")) $("set-vlm-apikey").placeholder = s.vlm_ocr_api_key_masked
+      ? "已配置：" + s.vlm_ocr_api_key_masked + "（留空不修改）"
+      : "sk-...";
   } catch (e) { toast(e.message, "error"); }
 }
 
@@ -1000,10 +1018,19 @@ $("save-settings-btn").onclick = async () => {
     deepseek_base_url: $("set-baseurl").value.trim(),
     deepseek_model: $("set-model").value.trim(),
   };
+  if ($("set-ocr-model-size")) body.ocr_model_size = $("set-ocr-model-size").value;
+  if ($("set-ocr-ai")) body.ocr_ai_correct = $("set-ocr-ai").checked;
+  if ($("set-vlm-enabled")) body.vlm_ocr_enabled = $("set-vlm-enabled").checked;
+  if ($("set-vlm-baseurl")) body.vlm_ocr_base_url = $("set-vlm-baseurl").value.trim();
+  if ($("set-vlm-model")) body.vlm_ocr_model = $("set-vlm-model").value.trim();
+  if ($("set-vlm-apikey") && $("set-vlm-apikey").value.trim()) {
+    body.vlm_ocr_api_key = $("set-vlm-apikey").value.trim();
+  }
   try {
     await api("/api/settings", { method: "PUT", jsonBody: body });
     toast("设置已保存", "success");
     $("set-apikey").value = "";
+    if ($("set-vlm-apikey")) $("set-vlm-apikey").value = "";
     loadKnowledge();
   } catch (e) { toast(e.message, "error"); }
 };

@@ -18,6 +18,8 @@ data/app.db-journal
 data/rag_index.json
 data/uploads/
 data/knowledge/uploaded/
+data/ocr_models/
+data/ocr_cache/
 # （如需分享样例知识库，请把示例文件手动放到 data/knowledge/ 根目录下，此处不忽略）
 
 # ---------------- 3. Python 字节码 / 缓存 / 虚拟环境 ----------------

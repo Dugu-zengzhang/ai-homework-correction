@@ -53,6 +53,15 @@ DEFAULT_SETTINGS = {
     # OCR：留空则自动探测 tesseract.exe / 项目根 tessdata 文件夹
     "tesseract_cmd": "",
     "tessdata_prefix": "",
+    # OCR 精度模式：medium（PP-OCRv6 medium，公式/手写更准，推荐） / small（内置轻量模型，更快）
+    "ocr_model_size": "medium",
+    # 数学/理科 OCR 后是否调用大模型校正公式与特殊符号（只是校正识别，不解题）
+    "ocr_ai_correct": True,
+    # 可选：视觉大模型 OCR（手写/公式/中英文混排更准，OpenAI 兼容多模态接口；留空不启用）
+    "vlm_ocr_enabled": False,
+    "vlm_ocr_base_url": "",
+    "vlm_ocr_api_key": "",
+    "vlm_ocr_model": "",
     # 扫描件 PDF 自动 OCR 的最大页数（0 表示不限制；默认 20 页避免超大扫描件阻塞过久）
     "pdf_ocr_max_pages": 20,
     # 扫描件 PDF 并行 OCR 的线程数（0 = 自动按 CPU 核数，最多 16）
