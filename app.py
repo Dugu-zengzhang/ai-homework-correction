@@ -25,6 +25,7 @@ import config
 import dict_service
 import llm_service
 import ocr_service
+import review_scheduler
 from rag_engine import rag_engine
 
 app = Flask(__name__, static_folder="static", static_url_path="/static")
@@ -67,6 +68,23 @@ _SCHEMA_UPGRADES = {
     "mistakes": ["grade", "stage", "textbook_version", "mistake_score", "source"],
 }
 
+# 智能复习调度字段（艾宾浩斯遗忘曲线 + SM-2 间隔重复）
+_REVIEW_COLUMN_DDL = {
+    "review_count": "INTEGER DEFAULT 0",
+    "correct_count": "INTEGER DEFAULT 0",
+    "streak": "INTEGER DEFAULT 0",
+    "ease_factor": "REAL DEFAULT 2.5",
+    "interval_days": "REAL DEFAULT 0",
+    "last_review_at": "TEXT",
+    "next_review_at": "TEXT",
+}
+
+# 掌握判定字段：答对原题 + 答对 1 道同类新题，二者同时满足才自动标记为已掌握
+_MASTERY_COLUMN_DDL = {
+    "passed_original": "INTEGER DEFAULT 0",
+    "passed_similar": "INTEGER DEFAULT 0",
+}
+
 
 def _migrate_db(db):
     """为已存在的旧库补齐新增字段，并回填可推断的学段；幂等，可重复执行。"""
@@ -77,6 +95,35 @@ def _migrate_db(db):
             if col not in existing:
                 db.execute(f"ALTER TABLE {table} ADD COLUMN {col} TEXT")
                 added.append(f"{table}.{col}")
+
+    # 智能复习调度字段补齐（旧库默认：未复习、EF=2.5、间隔 0）
+    existing = {r[1] for r in db.execute("PRAGMA table_info(mistakes)").fetchall()}
+    for col, ddl in _REVIEW_COLUMN_DDL.items():
+        if col not in existing:
+            db.execute(f"ALTER TABLE mistakes ADD COLUMN {col} {ddl}")
+            added.append(f"mistakes.{col}")
+    db.execute("UPDATE mistakes SET review_count=0 WHERE review_count IS NULL")
+    db.execute("UPDATE mistakes SET correct_count=0 WHERE correct_count IS NULL")
+    db.execute("UPDATE mistakes SET streak=0 WHERE streak IS NULL")
+    db.execute(
+        "UPDATE mistakes SET ease_factor=2.5"
+        " WHERE ease_factor IS NULL OR ease_factor <= 0"
+    )
+    db.execute("UPDATE mistakes SET interval_days=0 WHERE interval_days IS NULL")
+
+    # 掌握判定字段补齐：历史「已掌握」数据视为已通过原题与同类新题两项检验
+    existing = {r[1] for r in db.execute("PRAGMA table_info(mistakes)").fetchall()}
+    for col, ddl in _MASTERY_COLUMN_DDL.items():
+        if col not in existing:
+            db.execute(f"ALTER TABLE mistakes ADD COLUMN {col} {ddl}")
+            added.append(f"mistakes.{col}")
+    db.execute("UPDATE mistakes SET passed_original=0 WHERE passed_original IS NULL")
+    db.execute("UPDATE mistakes SET passed_similar=0 WHERE passed_similar IS NULL")
+    db.execute(
+        "UPDATE mistakes SET passed_original=1, passed_similar=1"
+        " WHERE mastered=1 AND COALESCE(passed_original,0)=0"
+        " AND COALESCE(passed_similar,0)=0"
+    )
 
     # 老数据兼容：records 有扁平 grade 但缺 stage，按年级前缀回填（无 grade 的错题行保持 NULL）
     rows = db.execute(
@@ -128,6 +175,15 @@ def init_db():
             mastered INTEGER NOT NULL DEFAULT 0,
             mistake_score INTEGER DEFAULT 5,
             source TEXT DEFAULT 'homework',
+            review_count INTEGER DEFAULT 0,
+            correct_count INTEGER DEFAULT 0,
+            streak INTEGER DEFAULT 0,
+            ease_factor REAL DEFAULT 2.5,
+            interval_days REAL DEFAULT 0,
+            last_review_at TEXT,
+            next_review_at TEXT,
+            passed_original INTEGER DEFAULT 0,
+            passed_similar INTEGER DEFAULT 0,
             created_at TEXT NOT NULL
         );
         CREATE TABLE IF NOT EXISTS generated_questions (
@@ -875,7 +931,8 @@ def list_mistakes():
 
     select = ("SELECT id, subject, grade, stage, textbook_version, question,"
               " student_answer, correct_answer, knowledge_point, error_reason,"
-              " analysis, image_path, mastered, mistake_score, source, created_at"
+              " analysis, image_path, mastered, mistake_score, source,"
+              " passed_original, passed_similar, created_at"
               " FROM mistakes")
     if page is not None:
         rows = db.execute(
@@ -904,15 +961,53 @@ def list_mistakes():
     return ok(items)
 
 
+def _bool_flag(value):
+    """把 SQLite 中的 0/1 标志位安全转换为 bool。"""
+    if isinstance(value, str):
+        return value.strip() in ("1", "true", "True")
+    return bool(value)
+
+
+def _refresh_mastery(db, mistake_id):
+    """掌握判定规则：答对原题 + 答对 1 道同类新题，两项都通过才自动标记为「已掌握」。
+
+    不允许学生手动标记掌握（防止偷懒自评）；调用方需先写入对应标志位再调用本函数。
+    返回 (mastered, passed_original, passed_similar)。
+    """
+    row = db.execute(
+        "SELECT passed_original, passed_similar FROM mistakes WHERE id=?",
+        (mistake_id,),
+    ).fetchone()
+    if not row:
+        return False, False, False
+    original = _bool_flag(row[0])
+    similar = _bool_flag(row[1])
+    mastered = bool(original and similar)
+    db.execute(
+        "UPDATE mistakes SET mastered=? WHERE id=?",
+        (1 if mastered else 0, mistake_id),
+    )
+    return mastered, original, similar
+
+
 @app.put("/api/mistakes/<int:mistake_id>")
 @auth_required
 def update_mistake(mistake_id):
     data = request.get_json(silent=True) or {}
+    db = get_db()
+    row = db.execute(
+        "SELECT id FROM mistakes WHERE id=? AND user_id=?",
+        (mistake_id, g.user["id"]),
+    ).fetchone()
+    if not row:
+        return fail("错题不存在或无权操作", 403, 403)
+    if "mastered" in data:
+        return fail(
+            "掌握状态由系统自动判定：需重练答对原题并答对 1 道同类新题，不能手动标记"
+        )
+
     fields = []
     params = []
-    if "mastered" in data:
-        fields.append("mastered=?")
-        params.append(1 if data.get("mastered") else 0)
     if "mistake_score" in data:
         raw_score = data.get("mistake_score")
         score = None
@@ -932,13 +1027,6 @@ def update_mistake(mistake_id):
     if not fields:
         return fail("没有可更新的字段")
 
-    db = get_db()
-    row = db.execute(
-        "SELECT id FROM mistakes WHERE id=? AND user_id=?",
-        (mistake_id, g.user["id"]),
-    ).fetchone()
-    if not row:
-        return fail("错题不存在或无权操作", 403, 403)
     db.execute(
         "UPDATE mistakes SET " + ", ".join(fields) + " WHERE id=?",
         params + [mistake_id],
@@ -950,7 +1038,11 @@ def update_mistake(mistake_id):
 @app.post("/api/mistakes/<int:mistake_id>/practice")
 @auth_required
 def practice_mistake(mistake_id):
-    """错题重练：学生重新作答后，由 AI 判断是否掌握；答对自动标记已掌握。"""
+    """错题重练：学生重新作答原题，由 AI 判分。
+
+    掌握规则：答对原题仅记为「原题已通过」，还需答对 1 道同类新题；
+    两项都通过后由系统自动标记为「已掌握」（不允许手动标记）。
+    """
     data = request.get_json(silent=True) or {}
     answer = (data.get("answer") or "").strip()
     if not answer:
@@ -991,12 +1083,55 @@ def practice_mistake(mistake_id):
     questions = result.get("questions") or []
     first = questions[0] if questions else None
     is_correct = first.get("is_correct") if first else None
+
+    # 智能复习调度：按 SM-2 算法更新复习间隔与下次复习时间
+    schedule = None
+    if is_correct is not None:
+        state_row = db.execute(
+            "SELECT review_count, correct_count, streak, ease_factor, interval_days,"
+            " last_review_at, next_review_at, created_at, mistake_score"
+            " FROM mistakes WHERE id=?",
+            (mistake_id,),
+        ).fetchone()
+        now = datetime.datetime.now()
+        update = review_scheduler.review_outcome_update(
+            dict(state_row) if state_row else {}, is_correct is True, now=now
+        )
+        db.execute(
+            "UPDATE mistakes SET review_count=?, correct_count=?, streak=?, ease_factor=?,"
+            " interval_days=?, last_review_at=?, next_review_at=? WHERE id=?",
+            (update["review_count"], update["correct_count"], update["streak"],
+             update["ease_factor"], update["interval_days"],
+             update["last_review_at"], update["next_review_at"], mistake_id),
+        )
+        schedule = {
+            "review_count": update["review_count"],
+            "interval_days": update["interval_days"],
+            "ease_factor": update["ease_factor"],
+            "next_review_at": update["next_review_at"],
+        }
+    # 掌握判定：答对原题置 passed_original=1；答错则重置该标志
+    mastered = None
+    passed_original = False
+    passed_similar = False
     if is_correct is True:
-        db.execute("UPDATE mistakes SET mastered=1 WHERE id=?", (mistake_id,))
+        db.execute("UPDATE mistakes SET passed_original=1 WHERE id=?", (mistake_id,))
+    elif is_correct is False:
+        db.execute(
+            "UPDATE mistakes SET passed_original=0, mastered=0 WHERE id=?",
+            (mistake_id,),
+        )
+    if is_correct is not None:
+        mastered, passed_original, passed_similar = _refresh_mastery(db, mistake_id)
         db.commit()
     return ok({
         "is_correct": is_correct,
-        "mastered": is_correct is True,
+        "mastered": bool(mastered),
+        "passed_original": passed_original,
+        "passed_similar": passed_similar,
+        "schedule": schedule,
+        "next_review_at": schedule["next_review_at"] if schedule else None,
+        "interval_days": schedule["interval_days"] if schedule else None,
         "result": result,
         "contexts": contexts,
     }, "重练完成")
@@ -1054,6 +1189,84 @@ def mistake_quiz():
     return ok({"items": items, "count": len(items), "available": available})
 
 
+# ========================= 智能复习计划（遗忘曲线 + SM-2 + 贪心组卷） =========================
+
+_REVIEW_SELECT = (
+    "SELECT id, subject, grade, stage, textbook_version, question, knowledge_point,"
+    " mistake_score, source, mastered, created_at, review_count, correct_count, streak,"
+    " ease_factor, interval_days, last_review_at, next_review_at,"
+    " passed_original, passed_similar FROM mistakes"
+)
+
+
+def _review_candidates(db, user_id, filters):
+    """纳入智能复习调度的错题（含已掌握错题：已掌握者到复习期同样需要巩固复习防遗忘）。
+
+    支持按学段/学科/年级/教材版本筛选。
+    """
+    where = " WHERE user_id=?"
+    params = [user_id]
+    for key, column in (
+        ("stage", "stage"), ("subject", "subject"),
+        ("grade", "grade"), ("textbook_version", "textbook_version"),
+    ):
+        value = (filters.get(key) or "").strip()
+        if value:
+            where += f" AND {column}=?"
+            params.append(value)
+    rows = db.execute(
+        _REVIEW_SELECT + where + " ORDER BY id DESC LIMIT 500", params
+    ).fetchall()
+    return [dict(r) for r in rows]
+
+
+@app.get("/api/review/plan")
+@auth_required
+def review_plan():
+    """智能复习计划总览：今日待复习数、平均保持率/掌握度、7 天复习量预测、14 天遗忘曲线。"""
+    filters = {
+        "stage": request.args.get("stage", "").strip(),
+        "subject": request.args.get("subject", "").strip(),
+        "grade": request.args.get("grade", "").strip(),
+        "textbook_version": (request.args.get("textbook_version")
+                             or request.args.get("textbook") or "").strip(),
+    }
+    db = get_db()
+    items = _review_candidates(db, g.user["id"], filters)
+    return ok(review_scheduler.plan_summary(items))
+
+
+@app.post("/api/review/paper")
+@auth_required
+def review_paper():
+    """生成智能复习卷：用贪心组卷算法按优先级 + 知识点覆盖 + 学科均衡选题，由易到难排序。"""
+    data = request.get_json(silent=True) or {}
+    try:
+        count = int(data.get("count") or 5)
+    except (TypeError, ValueError):
+        count = 5
+    count = max(1, min(count, 20))
+    filters = {
+        "stage": (data.get("stage") or "").strip(),
+        "subject": (data.get("subject") or "").strip(),
+        "grade": (data.get("grade") or "").strip(),
+        "textbook_version": (data.get("textbook_version")
+                             or data.get("textbook") or "").strip(),
+    }
+    db = get_db()
+    items = _review_candidates(db, g.user["id"], filters)
+    selected = review_scheduler.build_review_paper(items, count)
+    tokens = set()
+    for c in selected:
+        tokens |= review_scheduler.knowledge_tokens(c.get("knowledge_point"))
+    return ok({
+        "items": review_scheduler.public_paper_items(selected),
+        "count": len(selected),
+        "available": len(items),
+        "coverage": len(tokens),
+    })
+
+
 @app.post("/api/mistakes/<int:mistake_id>/generate")
 @auth_required
 def generate_mistake_question(mistake_id):
@@ -1107,7 +1320,11 @@ def generate_mistake_question(mistake_id):
 @app.post("/api/mistakes/<int:mistake_id>/check-generated")
 @auth_required
 def check_generated_answer(mistake_id):
-    """批改学生对 AI 生成题的作答；答对标记原错题已掌握，答错则自动加入错题本并评分。"""
+    """批改学生对 AI 同类新题的作答。
+
+    掌握规则：答对该同类题仅记为「同类新题已通过」，需与原题重练答对同时满足
+    才自动标记为「已掌握」；答错则重置该标志、自动加入错题本并给出错题评分。
+    """
     data = request.get_json(silent=True) or {}
     question = (data.get("question") or "").strip()
     answer = (data.get("answer") or "").strip()
@@ -1152,22 +1369,35 @@ def check_generated_answer(mistake_id):
     is_correct = first.get("is_correct") if first else None
     added_to_mistakes = False
     mistake_info = None
+    mastered = None
+    passed_original = False
+    passed_similar = False
     if is_correct is True:
-        db.execute("UPDATE mistakes SET mastered=1 WHERE id=?", (mistake_id,))
-        db.commit()
-    elif is_correct is False and first:
-        mistake_info = _save_generated_wrong_mistake(
-            db, g.user["id"], first, question=question, answer=answer,
-            subject=mistake.get("subject") or "综合",
-            grade=mistake.get("grade") or "",
-            stage=stage, textbook_version=textbook_version,
-            fallback_knowledge_point=mistake.get("knowledge_point") or "",
+        db.execute("UPDATE mistakes SET passed_similar=1 WHERE id=?", (mistake_id,))
+    elif is_correct is False:
+        # 同类新题未通过：重置该标志并回退掌握状态
+        db.execute(
+            "UPDATE mistakes SET passed_similar=0, mastered=0 WHERE id=?",
+            (mistake_id,),
         )
-        added_to_mistakes = True
+        if first:
+            mistake_info = _save_generated_wrong_mistake(
+                db, g.user["id"], first, question=question, answer=answer,
+                subject=mistake.get("subject") or "综合",
+                grade=mistake.get("grade") or "",
+                stage=stage, textbook_version=textbook_version,
+                fallback_knowledge_point=mistake.get("knowledge_point") or "",
+            )
+            added_to_mistakes = True
+    if is_correct is not None:
+        mastered, passed_original, passed_similar = _refresh_mastery(db, mistake_id)
+        db.commit()
 
     return ok({
         "is_correct": is_correct,
-        "mastered": is_correct is True,
+        "mastered": bool(mastered),
+        "passed_original": passed_original,
+        "passed_similar": passed_similar,
         "result": result,
         "contexts": contexts,
         "added_to_mistakes": added_to_mistakes,

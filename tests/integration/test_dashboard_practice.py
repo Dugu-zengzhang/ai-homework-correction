@@ -108,8 +108,9 @@ class TestMistakePractice:
         return payload
 
     @pytest.mark.integration
-    def test_practice_correct_marks_mastered(self, client, student_headers,
-                                             sandbox_config, monkeypatch):
+    def test_practice_correct_only_marks_original_passed(self, client, student_headers,
+                                                         sandbox_config, monkeypatch):
+        """答对原题只是第一步：还需答对 1 道同类新题才会自动标记为已掌握。"""
         self._mock_llm(monkeypatch, True)
         db_path = str(sandbox_config["DB_PATH"])
         mistake_id = _insert_mistake(db_path, _user_id(db_path, "student"))
@@ -120,14 +121,17 @@ class TestMistakePractice:
         assert resp.status_code == 200 and j(resp)["code"] == 0
         data = j(resp)["data"]
         assert data["is_correct"] is True
-        assert data["mastered"] is True
+        assert data["mastered"] is False
+        assert data["passed_original"] is True
+        assert data["passed_similar"] is False
 
         conn = sqlite3.connect(db_path)
-        mastered = conn.execute(
-            "SELECT mastered FROM mistakes WHERE id=?", (mistake_id,)
-        ).fetchone()[0]
+        row = conn.execute(
+            "SELECT mastered, passed_original, passed_similar FROM mistakes WHERE id=?",
+            (mistake_id,),
+        ).fetchone()
         conn.close()
-        assert mastered == 1
+        assert row[0] == 0 and row[1] == 1 and row[2] == 0
 
     @pytest.mark.integration
     def test_practice_wrong_keeps_unmastered(self, client, student_headers,

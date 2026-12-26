@@ -687,6 +687,13 @@ input[type="checkbox"] { accent-color: var(--primary); }
   font-size: 12px; color: var(--success); font-weight: 700;
   background: var(--success-soft); padding: 4px 10px; border-radius: 999px; line-height: 1.5;
 }
+.mastery-progress {
+  display: block; font-size: 12.5px; line-height: 1.7; color: #4a5568;
+  background: #f6f8ff; border: 1px dashed #c7d2fe; border-radius: 10px;
+  padding: 6px 12px; margin: 6px 0 8px;
+}
+.mistake-card p.mastery-progress { font-size: 12.5px; margin: 6px 0 8px; }
+.q-body p.mastery-progress { margin: 4px 0 8px; }
 .kp-tag.score-tag { background: var(--warning-soft); color: var(--warning); font-weight: 700; }
 .kp-tag.ai-tag { background: var(--primary-soft, #eef0fe); color: var(--primary); }
 .score-select {
@@ -987,4 +994,57 @@ input[type="checkbox"] { accent-color: var(--primary); }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: .001ms !important; transition-duration: .001ms !important; }
+}
+
+/* =========================================================
+   智能复习计划（遗忘曲线 + SM-2 + 贪心组卷）
+   ========================================================= */
+.algo-chip {
+  display: inline-flex; align-items: center; margin-left: 8px; padding: 2px 10px;
+  border-radius: 999px; font-size: 11.5px; font-weight: 700; vertical-align: middle;
+  color: var(--violet); background: var(--violet-soft);
+  border: 1px solid rgba(124, 92, 255, .22);
+}
+#review-stats { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+#review-stats .stat-card { padding: 15px 16px 13px; }
+#review-stats .stat-card .num { font-size: 23px; }
+#review-stats .stat-card .stat-ico { right: 12px; top: 12px; width: 32px; height: 32px; border-radius: 9px; }
+.review-charts { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; margin-bottom: 14px; }
+.review-chart-box {
+  border: 1px solid var(--line-soft); border-radius: 12px; padding: 12px 14px 6px;
+  background: #fcfcfe; min-width: 0;
+}
+.review-sec-title { font-size: 12.5px; font-weight: 700; color: var(--text-2); margin-bottom: 6px; }
+.review-actions { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
+.review-reason {
+  font-size: 12.5px; line-height: 1.6; color: var(--text-2);
+  background: var(--primary-50, #f6f7ff); border-left: 3px solid var(--violet);
+  padding: 7px 10px; border-radius: 8px; margin: 8px 0 2px;
+}
+.kp-tag.priority-tag { background: var(--violet-soft); color: var(--violet); font-weight: 700; }
+.kp-tag.retention-tag { background: var(--teal-soft); color: var(--teal); font-weight: 700; }
+.kp-tag.due-tag { background: var(--danger-soft); color: var(--danger); font-weight: 700; }
+.kp-tag.mastered-tag { background: var(--success-soft); color: var(--success); font-weight: 700; }
+.review-top-row {
+  display: flex; align-items: flex-start; gap: 12px;
+  padding: 11px 12px; margin-top: 8px;
+  border: 1px solid var(--line-soft); border-radius: 12px; background: #fcfcfe;
+  transition: background .18s, border-color .18s;
+}
+.review-top-row:hover { background: #fff; border-color: #dfe3f5; }
+.review-rank {
+  flex: 0 0 24px; width: 24px; height: 24px; border-radius: 8px;
+  display: inline-flex; align-items: center; justify-content: center;
+  font-size: 12px; font-weight: 800; color: var(--violet);
+  background: var(--violet-soft);
+}
+.review-top-main { flex: 1; min-width: 0; }
+.review-top-q { font-size: 13.5px; font-weight: 600; color: var(--text); line-height: 1.65; word-break: break-word; }
+.review-top-meta { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
+.review-top-meta .kp-tag { margin-top: 0; }
+.review-top-main .review-reason { margin-top: 7px; }
+
+@media (max-width: 860px) {
+  #review-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .review-charts { grid-template-columns: 1fr; }
 }

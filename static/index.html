@@ -163,6 +163,42 @@
 
       <!-- ============ 错题本 ============ -->
       <section class="view" id="view-mistakes">
+        <div class="card review-card">
+          <div class="card-title">
+            <span class="t-ic violet">
+              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M12 20a7 7 0 0 1-7-7V7a4 4 0 0 1 7-2.65A4 4 0 0 1 19 7v6a7 7 0 0 1-7 7z"/><path d="M12 4.35V20"/></svg>
+            </span>
+            <div class="t-text">智能复习计划
+              <span class="algo-chip" title="艾宾浩斯遗忘曲线 R(t)=e^(-t/S) + SM-2 间隔重复 + 知识点覆盖贪心组卷">🧠 遗忘曲线 · SM-2 间隔重复 · 贪心组卷</span>
+              <small class="sub">实时估算每道错题的记忆保持率与复习优先级，按遗忘曲线自动排期，到期提醒复习（已掌握的错题也会在遗忘前安排巩固）</small>
+            </div>
+          </div>
+          <div class="stat-grid review-stats" id="review-stats"></div>
+          <div class="review-charts">
+            <div class="review-chart-box">
+              <div class="review-sec-title">📅 未来 7 天复习量预测</div>
+              <div id="review-forecast" class="bar-chart"></div>
+            </div>
+            <div class="review-chart-box">
+              <div class="review-sec-title">📉 未来 14 天平均记忆保持率预测（遗忘曲线）</div>
+              <div id="review-curve" class="bar-chart"></div>
+            </div>
+          </div>
+          <div class="review-actions">
+            <div class="quiz-box">
+              <label for="review-count">复习卷题量</label>
+              <select id="review-count">
+                <option value="3">3 道</option>
+                <option value="5" selected>5 道</option>
+                <option value="10">10 道</option>
+              </select>
+              <button class="btn btn-primary" id="review-btn" title="按优先级、知识点覆盖与难度梯度自动组卷">🧠 生成智能复习卷</button>
+              <span class="filter-hint" id="review-tip"></span>
+            </div>
+          </div>
+          <div id="review-top"></div>
+        </div>
+
         <div class="card">
           <div class="card-title">
             <span class="t-ic green">
@@ -171,7 +207,7 @@
             <div class="t-text">我的错题本
               <span class="mistake-total" id="mistake-total-badge">共 0 道</span>
               <span class="mistake-total mastered" id="mistake-mastered-badge">已掌握 0 道</span>
-              <small class="sub">批改后自动收录，仅本人可见；支持按学段 / 学科 / 年级筛选与随机抽题</small>
+              <small class="sub">批改后自动收录，仅本人可见；掌握状态由系统自动判定：重练答对原题 ＋ 答对 1 道同类新题，不能手动标记</small>
             </div>
           </div>
           <div class="filter-bar">

@@ -155,10 +155,10 @@ class TestAuth:
                                  headers=bob_headers)
         assert resp_del.status_code == 403, "越权 DELETE 必须被后端拦截"
 
-        # alice 自己操作 → 应当成功
+        # alice 自己操作 → 调整错题评分应当成功
         resp_ok = client.put(f"/api/mistakes/{mistake_id}",
                              headers=alice_headers,
-                             json={"mastered": True})
+                             json={"mistake_score": 8})
         assert resp_ok.status_code == 200 and j(resp_ok)["code"] == 0
 
     # --- AUTH-10 管理员权限拦截 ---
@@ -444,7 +444,9 @@ class TestMistakesCRUD:
         assert isinstance(legacy, list)
 
     @pytest.mark.integration
-    def test_toggle_mastered_updates_db(self, client, student_headers, sandbox_config):
+    def test_manual_mastered_marking_rejected(self, client, student_headers,
+                                              sandbox_config):
+        """掌握状态不能手动标记：必须由系统按「答对原题 + 同类新题」自动判定。"""
         import config, sqlite3
         db_path = str(config.DB_PATH)
         conn = sqlite3.connect(db_path)
@@ -452,13 +454,19 @@ class TestMistakesCRUD:
         conn.close()
         ids = self._insert_mistakes(db_path, uid, [("数学", "一题", 0, "X")])
         mid = ids[0]
-        client.put(f"/api/mistakes/{mid}", headers=student_headers,
-                   json={"mastered": True})
-        # 直接查 DB 验证
+        resp = client.put(f"/api/mistakes/{mid}", headers=student_headers,
+                          json={"mastered": True})
+        assert resp.status_code == 400
+        assert j(resp)["code"] != 0
+        assert "自动判定" in j(resp).get("msg", "")
+        # 直接查 DB 验证未被修改
         conn = sqlite3.connect(db_path)
-        row = conn.execute("SELECT mastered FROM mistakes WHERE id=?", (mid,)).fetchone()
+        row = conn.execute(
+            "SELECT mastered, passed_original, passed_similar FROM mistakes WHERE id=?",
+            (mid,),
+        ).fetchone()
         conn.close()
-        assert row[0] == 1
+        assert row[0] == 0 and row[1] == 0 and row[2] == 0
 
     @pytest.mark.integration
     def test_delete_mistake_removes_from_db(self, client, student_headers, sandbox_config):

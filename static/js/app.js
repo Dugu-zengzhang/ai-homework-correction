@@ -37,6 +37,8 @@ const ICON = {
   bookX: _svg('<path d="M2 3h6a4 4 0 0 1 4 4v14a3 3 0 0 0-3-3H2z"/><path d="M22 3h-6a4 4 0 0 0-4 4v14a3 3 0 0 1 3-3h7z"/>'),
   check: _svg('<path d="M22 11.08V12a10 10 0 1 1-5.93-9.14"/><polyline points="22 4 12 14.01 9 11.01"/>'),
   star: _svg('<polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/>'),
+  clock: _svg('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>'),
+  brain: _svg('<path d="M12 20a7 7 0 0 1-7-7V7a4 4 0 0 1 7-2.65A4 4 0 0 1 19 7v6a7 7 0 0 1-7 7z"/><path d="M12 4.35V20"/>'),
 };
 
 /* 批改中提示默认隐藏（提交批改时由脚本显示） */
@@ -111,7 +113,7 @@ document.querySelectorAll(".nav button").forEach((btn) => {
       $("topbar-sub").textContent = meta[1];
     }
     window.scrollTo({ top: 0, behavior: "smooth" });
-    if (btn.dataset.view === "mistakes") loadMistakes();
+    if (btn.dataset.view === "mistakes") { loadMistakes(); loadReviewPlan(); }
     if (btn.dataset.view === "knowledge") loadKnowledge();
     if (btn.dataset.view === "dashboard") loadDashboard();
   };
@@ -622,7 +624,7 @@ loadRecords(1);
 /* ============ 错题本 ============ */
 let mistakePage = 1;
 let mistakeCache = [];
-$("filter-btn").onclick = () => { mistakePage = 1; loadMistakes(1); };
+$("filter-btn").onclick = () => { mistakePage = 1; loadMistakes(1); loadReviewPlan(); };
 
 /* 错题数量展示：侧边栏徽标 + 页面标题徽标 + 筛选结果提示 */
 function _setBadge(el, count) {
@@ -708,14 +710,12 @@ async function loadMistakes(page = mistakePage) {
             <select class="score-select" title="调整错题评分" onchange="rateMistake(${m.id}, this.value)">
               ${mistakeScoreOptions(m.mistake_score)}
             </select>
-            <button class="mini-btn ${m.mastered ? "" : "done"}" onclick="toggleMastered(${m.id}, ${m.mastered ? 0 : 1})">
-              ${m.mastered ? "标记未掌握" : "标记已掌握"}
-            </button>
             <button class="mini-btn" onclick="openPractice(${m.id})">🔁 重练</button>
             <button class="mini-btn" onclick="openAiQuestion(${m.id})">🤖 同类新题</button>
             <button class="mini-btn del" onclick="deleteMistake(${m.id})">删除</button>
           </div>
         </div>
+        ${!m.mastered ? `<div class="mastery-progress">🎯 掌握进度：答对原题 ${m.passed_original ? "✅" : "⬜"} ＋ 答对 1 道同类新题 ${m.passed_similar ? "✅" : "⬜"} → 自动判定「已掌握」</div>` : ""}
         <p><span class="label" style="color:var(--text-3);font-size:12px;font-weight:700;">题目：</span>${escapeHtml(m.question)}</p>
         ${m.student_answer ? `<p><span class="label" style="color:var(--danger);font-size:12px;font-weight:700;">我的作答：</span>${escapeHtml(m.student_answer)}</p>` : ""}
         <p><span class="label" style="color:var(--success);font-size:12px;font-weight:700;">正确答案：</span>${escapeHtml(m.correct_answer || "")}</p>
@@ -729,14 +729,6 @@ async function loadMistakes(page = mistakePage) {
     pagerEl.innerHTML = "";
     toast(e.message, "error");
   }
-}
-
-async function toggleMastered(id, mastered) {
-  try {
-    await api(`/api/mistakes/${id}`, { method: "PUT", jsonBody: { mastered } });
-    loadMistakes();
-    refreshMistakeCount();
-  } catch (e) { toast(e.message, "error"); }
 }
 
 function mistakeScoreOptions(current) {
@@ -1012,23 +1004,35 @@ async function submitPractice(m) {
     const r = data.result || {};
     const q = (r.questions || [])[0] || {};
     const ok = data.is_correct;
+    const mastered = data.mastered === true;
     const cls = ok === true ? "" : ok === false ? "wrong" : "unknown";
-    const badge = ok === true ? "✅ 已掌握" : ok === false ? "❌ 仍错误" : "⚠️ 未判定";
+    const badge = ok === true ? (mastered ? "✅ 已掌握" : "✅ 原题答对") : ok === false ? "❌ 仍错误" : "⚠️ 未判定";
     const badgeCls = ok === true ? "right" : ok === false ? "wrong" : "unknown";
+    const progress = ok === true
+      ? (mastered
+          ? "🎉 原题与同类新题均已答对，已自动标记为「已掌握」"
+          : "💪 原题已通过！再答对 1 道「🤖 同类新题」即可自动标记为「已掌握」")
+      : (ok === false ? "❌ 原题未通过，掌握进度已重置，继续加油" : "");
     $("practice-feedback").innerHTML = `
       <div class="q-card ${cls}">
         <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
         <div class="q-body">
+          ${progress ? `<p><span class="label">掌握进度：</span>${progress}</p>` : ""}
           ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
           ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
           ${q.error_reason ? `<p><span class="label">错误原因：</span>${escapeHtml(q.error_reason)}</p>` : ""}
+          ${data.next_review_at ? `<p><span class="label">📅 下次复习（SM-2 排期）：</span>${escapeHtml(String(data.next_review_at))}（间隔 ${data.interval_days} 天）</p>` : ""}
           ${r.overall_comment ? `<p><span class="label">评语：</span>${escapeHtml(r.overall_comment)}</p>` : ""}
         </div>
       </div>`;
     if (ok === true) {
-      toast("恭喜，这道错题已标记为已掌握", "success");
+      toast(mastered ? "恭喜，原题与同类新题均已答对，自动掌握！" : "原题答对了！再完成 1 道同类新题即可掌握", "success");
+      loadMistakes();
+    } else if (ok === false) {
       loadMistakes();
     }
+    refreshMistakeCount();
+    loadReviewPlan();
     $("practice-reset").style.display = "";
   } catch (e) {
     toast(e.message, "error");
@@ -1037,6 +1041,98 @@ async function submitPractice(m) {
     btn.textContent = "提交重练";
   }
 }
+
+/* ============ 智能复习计划（遗忘曲线 + SM-2 间隔重复 + 贪心组卷） ============ */
+function _reviewFilterParams() {
+  const fsel = filterCascade.current();
+  const qs = new URLSearchParams();
+  if (fsel.stage) qs.set("stage", fsel.stage);
+  if (fsel.subject) qs.set("subject", fsel.subject);
+  if (fsel.grade) qs.set("grade", fsel.grade);
+  if (fsel.textbook) qs.set("textbook_version", fsel.textbook);
+  return qs;
+}
+
+async function loadReviewPlan() {
+  const statsEl = $("review-stats");
+  if (!statsEl) return;
+  try {
+    const qs = _reviewFilterParams().toString();
+    const d = await api("/api/review/plan" + (qs ? "?" + qs : ""));
+    renderReviewPlan(d);
+  } catch (e) {
+    /* 复习计划加载失败不影响错题本主流程 */
+  }
+}
+
+function renderReviewPlan(d) {
+  const statsEl = $("review-stats");
+  if (!statsEl) return;
+  statsEl.innerHTML = `
+    <div class="stat-card tone-coral"><span class="stat-ico">${ICON.clock}</span><div class="num">${d.due_now || 0}</div><div class="lbl">📌 今日待复习</div></div>
+    <div class="stat-card tone-blue"><span class="stat-ico">${ICON.list}</span><div class="num">${d.total || 0}</div><div class="lbl">纳入调度错题</div></div>
+    <div class="stat-card tone-violet"><span class="stat-ico">${ICON.brain}</span><div class="num">${d.avg_retention ?? 0}%</div><div class="lbl">平均记忆保持率</div></div>
+    <div class="stat-card tone-green"><span class="stat-ico">${ICON.check}</span><div class="num">${d.avg_mastery ?? 0}%</div><div class="lbl">平均掌握度</div></div>`;
+  renderLineBarChart($("review-forecast"), d.forecast || [], "count", "label");
+  // 遗忘曲线取每 2 天一个点，避免横轴过密
+  const curve = (d.curve || []).filter((_, i) => i % 2 === 0);
+  renderLineBarChart($("review-curve"), curve, "retention", "label");
+  if ($("review-tip")) {
+    $("review-tip").textContent = d.total
+      ? `共 ${d.total} 道（未掌握 ${d.unmastered ?? 0} · 已掌握 ${d.mastered ?? 0}）· 覆盖 ${d.knowledge_point_count} 个知识点`
+      : "暂无错题记录";
+  }
+  const top = d.top || [];
+  $("review-top").innerHTML = top.length ? `
+    <div class="review-sec-title" style="margin-top:16px;">🔥 优先级最高的题目（算法实时排序）</div>
+    ${top.map((t, i) => `
+      <div class="review-top-row">
+        <span class="review-rank">${i + 1}</span>
+        <div class="review-top-main">
+          <div class="review-top-q">${escapeHtml(String(t.question || "").slice(0, 80))}${String(t.question || "").length > 80 ? "…" : ""}</div>
+          <div class="review-top-meta">
+            <span class="kp-tag">${escapeHtml(t.subject || "综合")}</span>
+            ${t.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(t.knowledge_point)}</span>` : ""}
+            <span class="kp-tag priority-tag">🧠 优先级 ${t.priority}</span>
+            <span class="kp-tag retention-tag">⏳ 保持率 ${t.retention}%</span>
+            ${t.mastered ? '<span class="kp-tag mastered-tag">✅ 已掌握（巩固复习）</span>' : ""}
+            ${t.is_due ? '<span class="kp-tag due-tag">📌 待复习</span>' : ""}
+          </div>
+          <div class="review-reason">💡 ${escapeHtml(t.reason || "")}</div>
+        </div>
+        <button class="mini-btn" onclick="openPractice(${t.id})">🔁 立即重练</button>
+      </div>`).join("")}` : "";
+}
+
+async function startSmartReview() {
+  const fsel = filterCascade.current();
+  const body = {
+    count: parseInt($("review-count").value || "5", 10),
+    stage: fsel.stage,
+    subject: fsel.subject,
+    grade: fsel.grade,
+    textbook_version: fsel.textbook,
+  };
+  $("quiz-title").textContent = "智能复习卷";
+  $("quiz-body").innerHTML = '<div class="empty"><span class="ico">🧠</span>算法正在按遗忘曲线与知识点覆盖排卷…</div>';
+  $("quiz-mask").classList.add("show");
+  try {
+    const data = await api("/api/review/paper", { method: "POST", jsonBody: body });
+    const items = data.items || [];
+    if (!items.length) {
+      $("quiz-body").innerHTML =
+        '<div class="empty"><span class="ico">🎉</span>当前还没有错题记录，先去批改一份作业吧～</div>';
+      return;
+    }
+    quizState = { items, index: 0, right: 0, wrong: 0, unknown: 0, mode: "smart" };
+    renderQuizQuestion();
+  } catch (e) {
+    $("quiz-body").innerHTML =
+      `<div class="empty"><span class="ico">⚠️</span>${escapeHtml(e.message)}</div>`;
+  }
+}
+
+if ($("review-btn")) $("review-btn").onclick = startSmartReview;
 
 /* ============ 随机抽题 ============ */
 let quizState = null;
@@ -1075,7 +1171,7 @@ async function startQuiz() {
         '<div class="empty"><span class="ico">📭</span>当前筛选条件下没有错题可抽，先去批改作业或放宽筛选吧～</div>';
       return;
     }
-    quizState = { items, index: 0, right: 0, wrong: 0, unknown: 0 };
+    quizState = { items, index: 0, right: 0, wrong: 0, unknown: 0, mode: "random" };
     renderQuizQuestion();
   } catch (e) {
     $("quiz-body").innerHTML =
@@ -1087,14 +1183,21 @@ function renderQuizQuestion() {
   const s = quizState;
   if (!s) return;
   const m = s.items[s.index];
-  $("quiz-title").textContent = `随机抽题 · 第 ${s.index + 1} / ${s.items.length} 题`;
+  const smart = s.mode === "smart";
+  $("quiz-title").textContent = smart
+    ? `智能复习卷（由易到难）· 第 ${s.index + 1} / ${s.items.length} 题`
+    : `随机抽题 · 第 ${s.index + 1} / ${s.items.length} 题`;
   $("quiz-body").innerHTML = `
     <div class="quiz-meta">
       <span class="kp-tag">${escapeHtml(m.subject || "综合")}</span>
       ${m.grade ? `<span class="kp-tag">${escapeHtml(m.grade)}</span>` : ""}
       ${m.knowledge_point ? `<span class="kp-tag">🔖 ${escapeHtml(m.knowledge_point)}</span>` : ""}
       <span class="kp-tag score-tag">🎯 错题评分 ${m.mistake_score || 5}/10</span>
+      ${smart && m.priority != null ? `<span class="kp-tag priority-tag">🧠 复习优先级 ${m.priority}</span>
+      <span class="kp-tag retention-tag">⏳ 记忆保持率 ${m.retention}%</span>` : ""}
+      ${smart && m.mastered ? '<span class="kp-tag mastered-tag">✅ 已掌握（巩固复习）</span>' : ""}
     </div>
+    ${smart && m.reason ? `<div class="review-reason">💡 入选原因：${escapeHtml(m.reason)}</div>` : ""}
     <div class="practice-question">${escapeHtml(m.question)}</div>
     <div class="form-item">
       <label>我的作答</label>
@@ -1129,14 +1232,24 @@ async function submitQuizAnswer() {
     else if (v === false) s.wrong += 1;
     else s.unknown += 1;
     const cls = v === true ? "" : v === false ? "wrong" : "unknown";
-    const badge = v === true ? "✅ 答对" : v === false ? "❌ 答错" : "⚠️ 未判定";
+    const mastered = data.mastered === true;
+    const badge = v === true
+      ? (mastered ? "✅ 已掌握" : "✅ 原题答对")
+      : v === false ? "❌ 答错" : "⚠️ 未判定";
     const badgeCls = v === true ? "right" : v === false ? "wrong" : "unknown";
+    const progress = v === true
+      ? (mastered
+          ? "🎉 原题与同类新题均已答对，已自动标记为「已掌握」"
+          : "💪 原题已通过！还需在错题本答对 1 道「🤖 同类新题」才会自动掌握")
+      : (v === false ? "❌ 原题未通过，掌握进度已重置" : "");
     $("quiz-feedback").innerHTML = `
       <div class="q-card ${cls}">
         <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
         <div class="q-body">
+          ${progress ? `<p><span class="label">掌握进度：</span>${progress}</p>` : ""}
           ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
           ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
+          ${data.next_review_at ? `<p><span class="label">📅 下次复习（SM-2 排期）：</span>${escapeHtml(String(data.next_review_at))}（间隔 ${data.interval_days} 天）</p>` : ""}
         </div>
       </div>`;
     btn.style.display = "none";
@@ -1144,6 +1257,8 @@ async function submitQuizAnswer() {
     next.style.display = "";
     next.textContent = s.index + 1 < s.items.length ? "下一题" : "查看结果";
     next.onclick = nextQuiz;
+    refreshMistakeCount();
+    loadReviewPlan();
   } catch (e) {
     toast(e.message, "error");
   } finally {
@@ -1174,17 +1289,19 @@ function renderQuizSummary() {
       <div class="stat-card"><div class="num" style="color:var(--danger)">${s.wrong}</div><div class="lbl">答错</div></div>
       <div class="stat-card"><div class="num">${s.unknown}</div><div class="lbl">未判定</div></div>
     </div>
-    <p class="quiz-tip">答对的题目已自动标记为「已掌握」，答错的可以再抽一轮巩固。</p>
+    <p class="quiz-tip">掌握规则：重练答对原题 ＋ 答对 1 道「🤖 同类新题」，两项都通过才会由系统自动标记为「已掌握」，不能手动标记；答错的题目可以再抽一轮巩固。</p>
     <div class="row" style="margin-top:12px;">
       <button class="btn btn-primary" id="quiz-again">再抽一轮</button>
       <button class="btn btn-ghost" id="quiz-done">完成</button>
     </div>`;
-  $("quiz-again").onclick = startQuiz;
+  $("quiz-again").onclick = s.mode === "smart" ? startSmartReview : startQuiz;
   $("quiz-done").onclick = () => {
     closeQuiz();
     loadMistakes();
   };
   loadMistakes();
+  refreshMistakeCount();
+  loadReviewPlan();
 }
 
 /* ============ AI 同类新题 ============ */
@@ -1327,14 +1444,33 @@ async function submitAiAnswer() {
     const r = data.result || {};
     const q = (r.questions || [])[0] || {};
     const v = data.is_correct;
+    const fromMistake = !!a.mistakeId;
+    const mastered = fromMistake && data.mastered === true;
     const cls = v === true ? "" : v === false ? "wrong" : "unknown";
-    const badge = v === true ? "✅ 已掌握" : v === false ? (data.added_to_mistakes ? "❌ 答错 · 已加入错题本" : "❌ 还需练习") : "⚠️ 未判定";
+    let badge;
+    if (v === true) {
+      if (!fromMistake) badge = "✅ 答对";
+      else badge = mastered ? "✅ 已掌握" : "✅ 同类新题答对";
+    } else if (v === false) {
+      badge = data.added_to_mistakes ? "❌ 答错 · 已加入错题本" : "❌ 还需练习";
+    } else {
+      badge = "⚠️ 未判定";
+    }
     const badgeCls = v === true ? "right" : v === false ? "wrong" : "unknown";
     const mistakeScore = data.mistake_score || q.mistake_score || 5;
+    let masteryLine = "";
+    if (fromMistake && v === true) {
+      masteryLine = mastered
+        ? "🎉 原题与同类新题均已答对，已自动标记为「已掌握」"
+        : `💪 同类新题已通过！掌握进度：答对原题 ${data.passed_original ? "✅" : "⬜"} ＋ 答对 1 道同类新题 ${data.passed_similar ? "✅" : "⬜"}，再用「🔁 重练」答对原题即可自动标记「已掌握」`;
+    } else if (fromMistake && v === false) {
+      masteryLine = "❌ 同类新题答错：掌握进度已重置，需重新答对原题与 1 道同类新题才会自动标记「已掌握」";
+    }
     $("aiq-feedback").innerHTML = `
       <div class="q-card ${cls}">
         <div class="q-head"><span class="q-badge ${badgeCls}">${badge}</span></div>
         <div class="q-body">
+          ${masteryLine ? `<p class="mastery-progress">${escapeHtml(masteryLine)}</p>` : ""}
           ${v === false ? `<p><span class="label">🎯 错题评分：</span>${escapeHtml(String(mistakeScore))}/10（${data.added_to_mistakes ? "已自动加入错题本" : "未加入"}）</p>` : ""}
           ${q.correct_answer ? `<p><span class="label">参考答案：</span>${escapeHtml(q.correct_answer)}</p>` : ""}
           ${q.analysis ? `<p><span class="label">解析：</span>${escapeHtml(q.analysis)}</p>` : ""}
@@ -1342,13 +1478,16 @@ async function submitAiAnswer() {
         </div>
       </div>`;
     if (v === true) {
-      toast(a.mistakeId ? "恭喜，这道错题已标记为已掌握" : "答对了，这个知识点掌握得不错", "success");
+      if (!fromMistake) toast("答对了，这个知识点掌握得不错", "success");
+      else if (mastered) toast("恭喜，原题与同类新题均已答对，已自动标记为已掌握", "success");
+      else toast("同类新题答对了！再答对原错题即可自动掌握", "success");
     } else if (v === false && data.added_to_mistakes) {
       toast(`答错了，已自动加入错题本（错题评分 ${mistakeScore}/10）`, "error");
     }
-    if (v === true || (v === false && data.added_to_mistakes)) {
+    if (fromMistake || (v === false && data.added_to_mistakes)) {
       if (typeof loadMistakes === "function") loadMistakes();
       refreshMistakeCount();
+      if (typeof loadReviewPlan === "function") loadReviewPlan();
     }
     btn.style.display = "none";
     $("aiq-again").style.display = "";

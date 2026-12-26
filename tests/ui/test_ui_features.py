@@ -207,12 +207,19 @@ def test_practice_marks_mastered(ui_env, browser, mock_practice_llm):
         _login(page, ui_env["base_url"], "student", "123456")
         page.click('button[data-view="mistakes"]')
         page.wait_for_selector("#mistake-list .mistake-card", timeout=15000)
+        # 错题卡片不再提供手动「标记已掌握」按钮
+        assert page.locator('#mistake-list button:has-text("标记已掌握")').count() == 0
+        card_text = page.locator("#mistake-list .mistake-card").first.inner_text()
+        assert "掌握进度" in card_text
         page.click('#mistake-list .mistake-card button:has-text("重练")')
         page.wait_for_selector("#practice-answer", timeout=10000)
         page.fill("#practice-answer", "2")
         page.click("#practice-submit")
         page.wait_for_selector("#practice-feedback .q-card", timeout=30000)
         badge = page.locator("#practice-feedback .q-badge").inner_text()
-        assert "已掌握" in badge
+        # 只答对原题不算掌握，提示还需答对同类新题
+        assert "已掌握" not in badge and "原题答对" in badge
+        feedback = page.locator("#practice-feedback").inner_text()
+        assert "同类新题" in feedback
     finally:
         page.close()
